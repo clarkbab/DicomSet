@@ -9,7 +9,7 @@ from typing import Callable, List, Literal, Tuple, TYPE_CHECKING
 if TYPE_CHECKING:
     import SimpleITK as sitk
 
-from ..typing import AffineMatrix, BatchChannelImage, BatchChannelLabelImage, BatchImage, BatchLabelImage, BatchLabelMap, Box, ChannelImage, Image, LabelImage, LabelMap, Landmark, Landmarks, Number, Point, Points, Size, Spacing, SpatialDim
+from ..typing import AffineMatrix, BatchChannelImage, BatchChannelLabelImage, BatchImage, BatchLabelImage, BatchLabelImage, Box, ChannelImage, Image, LabelImage, LabelImage, Landmark, Landmarks, Number, Point, Points, Size, Spacing, SpatialDim
 from .args import alias_kwargs, arg_to_list, bubble_args
 from .conversion import to_numpy, to_tensor
 from .geometry import affine_direction, affine_origin, affine_spacing, assert_box_width, create_affine, fov, to_image_coords, to_world_coords
@@ -177,7 +177,7 @@ def __spatial_minmax(
     ('nc', 'n_classes'),
 )
 def __spatial_one_hot_encode(
-    data: LabelMap,
+    data: LabelImage,
     background: bool = False,
     n_classes: int | None = None,
     ) -> ChannelLabelImage:
@@ -188,6 +188,45 @@ def __spatial_one_hot_encode(
     label.scatter_(0, data.unsqueeze(0), True)
     if not background:
         label = label[1:]
+    if return_type is np.ndarray:
+        label = to_numpy(label)
+    return label
+
+@alias_kwargs(
+    ('o', 'overlap'),
+)
+def __spatial_one_hot_decode(
+    data: ChannelLabelImage,
+    overlap: Literal['lower', 'higher'] | List[int] = 'lower',
+    ) -> LabelImage:
+    data, return_type = to_tensor(data, return_type=True)
+    n_channels = data.shape[0]
+
+    # Channel indices from highest to lowest preference.
+    if overlap == 'lower':
+        order = list(range(n_channels))
+    elif overlap == 'higher':
+        order = list(range(n_channels))[::-1]
+    elif isinstance(overlap, str):
+        raise ValueError(f"Unknown 'overlap' '{overlap}'. Expected 'lower', 'higher' or a list of channel indices.")
+    else:
+        pref = [int(c) for c in overlap]
+        if len(set(pref)) != len(pref):
+            raise ValueError(f"'overlap' contains duplicate channels: {pref}.")
+        if any(c < 0 or c >= n_channels for c in pref):
+            raise ValueError(f"'overlap' channels must be in [0, {n_channels - 1}], got {pref}.")
+        order = pref + [c for c in range(n_channels) if c not in pref]
+
+    overlap_data = data.sum(dim=0) > 1
+    if overlap_data.any():
+        channels = data[:, overlap_data].any(dim=1).nonzero().flatten().tolist()
+        logger.warn(f"Labels overlap at {int(overlap_data.sum())} voxels (channels {channels}). Resolving using 'overlap={overlap}'.")
+
+    # Write in reverse so that the most preferred channel is written last.
+    label = torch.zeros(data.shape[1:], dtype=torch.int16)
+    for c in reversed(order):
+        label[data[c]] = c + 1
+
     if return_type is np.ndarray:
         label = to_numpy(label)
     return label
@@ -288,7 +327,8 @@ def __spatial_resample(
     import SimpleITK as sitk
 
     # Convert to sitk datatypes.
-    if data.dtype == bool:
+    is_boolean = data.dtype == bool
+    if is_boolean:
         data = data.astype(np.uint8)
 
     # Create 'sitk' image.
@@ -298,7 +338,7 @@ def __spatial_resample(
     filter = sitk.ResampleImageFilter()
     fill = __resolve_fill(data, fill)
     filter.SetDefaultPixelValue(fill)
-    if data.dtype == bool:
+    if is_boolean:
         filter.SetInterpolator(sitk.sitkNearestNeighbor)
     filter.SetOutputSpacing(output_spacing)
     filter.SetOutputOrigin(output_origin)
@@ -326,7 +366,7 @@ def __spatial_resample(
     image, _ = from_sitk_image(img)
 
     # Set return types.
-    if data.dtype == bool:
+    if is_boolean:
         image = image.astype(bool)
 
     if return_type is torch.Tensor:
@@ -658,9 +698,17 @@ def minmax(
     ) -> Image | BatchImage:
     return compute_channel_or_spatial_transforms(__spatial_minmax, data, **kwargs)
 
+@bubble_args(__spatial_one_hot_decode)
+def one_hot_decode(
+    image: ChannelLabelImage | BatchChannelLabelImage,
+    **kwargs,
+    ) -> LabelImage | BatchLabelImage:
+    # Channels must be passed whole to the spatial transform.
+    return compute_channel_or_spatial_transforms(__spatial_one_hot_decode, image, combine_channels=True, **kwargs)
+
 @bubble_args(__spatial_one_hot_encode)
 def one_hot_encode(
-    image: LabelMap | BatchLabelMap,
+    image: LabelImage | BatchLabelImage,
     **kwargs,
     ) -> ChannelLabelImage | BatchChannelLabelImage:
     return compute_channel_or_spatial_transforms(__spatial_one_hot_encode, image, **kwargs)

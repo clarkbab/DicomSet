@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from ..study import DicomStudy
 
 # By default conversion doesn't remove old data but it can be removed.
-# recreate_dataset: removes everything.
+# recreate: removes everything.
 # recreate_patients: removes the 'data/patients' folder.
 # recreate_ct: removes all 'data/patients/<patient_id>/studies/<study_id>/series/ct' folders.
 # etc...
@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 # For example if we have patients [1, 2, 4, 5], run conversion, and then
 # add patient 3 and run conversion again - patient_2 will now rever to dicom 
 # patient 3 instead of 4. Currently, when dicom ordering is changed we really
-# need recreate_dataset/patients=True.
+# need recreate/recreate_patients=True.
 # 
 # This can be remedied somewhat by the sort methods, e.g. "study_sort" that
 # could place a new study last using custom sorting, rather than the default
@@ -60,7 +60,9 @@ if TYPE_CHECKING:
 # files to build the index.
 
 @alias_kwargs(
+    (('g', 'group', 'groups', 'group_id'), 'group_ids'),
     (('l', 'landmark', 'landmarks', 'landmark_id'), 'landmark_ids'),
+    (('p', 'pat', 'patient', 'patients', 'pat_id', 'patient_id'), 'patient_ids'),
     (('r', 'region', 'regions', 'region_id'), 'region_ids'),
 )
 def convert_to_nifti(
@@ -82,12 +84,12 @@ def convert_to_nifti(
     dest_dataset: str | None = None,
     filter_pats_by_landmarks: bool = False,
     filter_pats_by_regions: bool = False,
-    group_id: GroupID | List[GroupID] | Literal['all'] = 'all',
+    group_ids: GroupID | List[GroupID] | Literal['all'] = 'all',
     landmark_ids: LandmarkID | List[LandmarkID] | Literal['all'] = 'all',
-    patient_id: PatientID | List[PatientID] | Literal['all'] = 'all',
+    patient_ids: PatientID | List[PatientID] | Literal['all'] = 'all',
     # These flags remove data before conversion. Maybe there was a bunch of
     # dose series that got out of sync and we only want to remove them.
-    recreate_dataset: bool = False,
+    recreate: bool = False,
     recreate_patients: bool = False,
     recreate_ct: bool = False,
     recreate_dose: bool = False,
@@ -108,11 +110,11 @@ def convert_to_nifti(
 
     # Create NIFTI dataset.
     dest_dataset = dataset if dest_dataset is None else dest_dataset
-    nifti_set = create_nifti_dataset(dest_dataset, recreate=recreate_dataset)
+    nifti_set = create_nifti_dataset(dest_dataset, recreate=recreate)
 
     # Load all patients.
     dicom_set = DicomDataset(dataset)
-    okwargs = dict(group_id=group_id, patient_id=patient_id)
+    okwargs = dict(group_ids=group_ids, patient_ids=patient_ids)
     if filter_pats_by_landmarks and landmark_ids is not None: 
         okwargs['landmark_ids'] = landmark_ids
     if filter_pats_by_regions and region_ids is not None:
@@ -153,7 +155,7 @@ def convert_to_nifti(
 
     # Remove existing data.
     # This is useful when we only want to remove, for example, the dose series.
-    if not recreate_dataset:
+    if not recreate:
         for p in patient_ids:
             dirpath = os.path.join(nifti_set.path, 'data', 'patients', p)
             if os.path.exists(dirpath):

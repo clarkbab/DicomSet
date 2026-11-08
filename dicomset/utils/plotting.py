@@ -2,7 +2,9 @@ import itertools
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
+import os
 import pandas as pd
+import scipy.stats
 import seaborn as sns
 from typing import Any, Dict, List, Literal, Tuple, Union
 
@@ -10,8 +12,7 @@ from ..config import get_orientation
 from ..dicom.series import DicomSeries
 from ..nifti.series import NiftiSeries
 from ..typing import AffineMatrix, AffineMatrix2D, AffineMatrix3D, BatchBox, BatchBox2D, BatchBox3D, BatchLabelImage, BatchLabelImage2D, BatchLabelImage3D, BatchPoints, BatchPoints2D, BatchPoints3D, BatchVoxelBox, Box, Box2D, Box3D, Image, Image2D, Image3D, LabelImage, LabelImage2D, LabelImage3D, Landmark, Landmark2D, Landmark3D, LandmarkID, Landmarks, Landmarks2D, Landmarks3D, Number, Orientation, Orientation2D, Orientation3D, Pixel, PixelBox, Planes3D, Point, Point2D, Point3D, Points, Points2D, Points3D, RegionID, Size, View, Voxel, VoxelBox, Window
-from . import logging
-from .args import alias_kwargs, arg_default, arg_to_list, assert_2d, assert_3d
+from .args import alias_kwargs, arg_default, arg_to_list, assert_2d, assert_3d, resolve_filepath
 from .assertions import assert_orientation
 from .conversion import to_numpy, to_tuple
 from .geometry import affine_origin, affine_spacing, centre_of_mass, change_image_orientation, create_affine, foreground_fov, foreground_fov_centre, to_image_coords, to_world_coords
@@ -112,6 +113,66 @@ def __get_plane_line(v, plane, view_idx, crop_offset=None):
     d = nx * px + ny * py - nv * (view_idx - pv)
     return nx, ny, d, x_axis, y_axis
 
+def __figsize_to_inches(figsize: Tuple[float, float]) -> Tuple[float, float]:
+    cm_to_inch = 1 / 2.54
+    figsize = figsize[0] * cm_to_inch if figsize[0] is not None else None, figsize[1] * cm_to_inch if figsize[1] is not None else None
+    return figsize
+
+# Okabe & Ito (2008) colour-blind-safe palette: https://jfly.uni-koeln.de/color/
+OKABE_ITO_PALETTE = [
+    '#E69F00',  # orange
+    '#56B4E9',  # sky blue
+    '#009E73',  # bluish green
+    '#F0E442',  # yellow
+    '#0072B2',  # blue
+    '#D55E00',  # vermillion
+    '#CC79A7',  # reddish purple
+    '#000000',  # black
+]
+
+def __resolve_palette(
+    palette: str,
+    n_colors: int,
+    ) -> List[Tuple[float, float, float]]:
+    # Hard-code the canonical 8-colour Okabe-Ito palette rather than relying on
+    # 'sns.color_palette'/matplotlib's built-in (version-dependent, and currently
+    # only 6 colours) - this guarantees consistent results across environments.
+    # Strip common separators (hyphen, en/em dash, underscore, space) so aliases
+    # like 'okabe_ito', 'okabe-ito' and 'Okabe\u2013Ito' (en dash) all match.
+    separators = str.maketrans('', '', '-\u2013\u2014_ ')
+    normalised = palette.lower().translate(separators)
+    if normalised == 'okabeito':
+        if n_colors > len(OKABE_ITO_PALETTE):
+            raise ValueError(f"Okabe-Ito palette has {len(OKABE_ITO_PALETTE)} colours, but {n_colors} were requested.")
+        return sns.color_palette(OKABE_ITO_PALETTE[:n_colors])
+    return sns.color_palette(palette, n_colors=n_colors)
+
+def __resolve_colour(colour: str) -> str:
+    # Accepts any matplotlib-recognised colour - named colour (e.g. 'black') or
+    # hex code (e.g. '#000000'/'#000') - and fails fast with a clear error message
+    # rather than a deep matplotlib stack trace at render time.
+    if not mpl.colors.is_color_like(colour):
+        raise ValueError(f"'{colour}' is not a valid colour - use a named matplotlib colour (e.g. 'black') or hex code (e.g. '#000000').")
+    return colour
+
+def __set_legend_alpha(legend: mpl.legend.Legend, alpha: float) -> None:
+    if alpha != 1:
+        for artist in legend.findobj():
+            artist.set_alpha(alpha)
+
+def __resolve_kwarg(*values: Any) -> Any:
+    # Returns the first non-None value - used to implement cascading overrides,
+    # e.g. (x_label_fontsize, label_fontsize, fontsize), where the most specific
+    # setting wins, falling back through progressively more general settings.
+    for v in values:
+        if v is not None:
+            return v
+    return None
+
+@alias_kwargs(
+    ('spi', 'stats_pairs_index'),
+    ('shp', 'show_hue_pairs'),
+)
 def plot_dataframe(
     data: pd.DataFrame,
     x: str | None = None,
@@ -129,44 +190,51 @@ def plot_dataframe(
     figsize: Tuple[Number, Number] = (16, 6),
     figsize_pixels: Tuple[int, int] | None = None,
     filt: Dict[str, Any] | None = {},
+    fontcolour: str = 'black',
     fontsize: float = 6,
-    fontsize_legend: float | None = None,
-    fontsize_stats: float | None = None,
-    fontsize_tick_label: float | None = None,
-    fontsize_title: float | None = None,
-    hue_connections_index: str | List[str] | None = None,
-    hue_hatch: str | List[str] | None = None,
-    hue_label: str | List[str] | None = None,
+    fontweight: str = 'normal',
+    hue_hatches: str | List[str] | None = None,
+    hue_labels: str | List[str] | None = None,
     hue_order: List[str] | None = None,
+    hue_width: float | None = None,
     hspace: float | None = None,
     include_x: str | List[str] | None = None,
+    label_fontcolour: str | None = None,
+    label_fontsize: float | None = None,
+    label_fontweight: str | None = None,
+    label_pad: float | None = None,
     legend_bbox: Tuple[float, float] = (1.0, 1.0),
     # legend_borderaxespad: float = 1.0,
-    legend_borderpad: float = 0.1,
+    legend_borderpad: float = 0,
+    legend_fontcolour: str | None = None,
+    legend_fontsize: float | None = None,
+    legend_fontweight: str | None = None,
     legend_loc: str = 'upper left',
     linecolour: str = 'black',
-    line_width: float = 0.25,
+    linewidth: float = 0.25,
     major_tick_freq: float | None = None,
     marker_size: float = 4,
     minor_tick_freq: float | None = None,
     n_cols: int | None = None,
     n_rows: int | None = None,
     outlier_legend_loc: str = 'upper left',
+    pad: float = 0,
     palette: str = 'colorblind',
     savepath: str | None = None,
-    save_pad: float = 0.03,
+    save_pad: float = 0,
     share_y: bool = True,
     show_boxes: bool = True,
-    show_hue_connections: bool = False,
-    show_hue_connections_inliers: bool = False,
+    show_hue_pairs: bool = False,
+    show_hue_pairs_inliers: bool = False,
     show_legend: Union[bool, List[bool]] = True,
-    show_n: bool = True,
     show_points: bool = True,
     show_stats: bool = False,
     show_x_tick_labels: bool = True,
+    show_x_tick_label_counts: bool = True,
     stats_alt: Literal['greater', 'less', 'two-sided'] = 'two-sided',
     stats_bar_alg_use_lowest_level: bool = True,
-    stats_bar_alpha: float = 0.5,
+    stats_bar_fontcolour: str | None = None,
+    stats_bar_fontsize: float | None = None,
     # Stats bars must sit at least this high above data points.
     stats_bar_grid_offset: float = 0.015,           # Proportion of window height.
     # This value is important! Without this number, the first grid line
@@ -175,6 +243,7 @@ def plot_dataframe(
     stats_bar_grid_offset_wiggle: float = 0.01,     # Proportion of window height.
     stats_bar_grid_spacing: float = 0.04,          # Proportion of window height.
     stats_bar_height: float = 0.007,                # Proportion of window height.
+    stats_bar_linecolour: str | None = None,
     stats_bar_show_direction: bool = False,
     stats_bar_text_offset: float = 0.008,            # Proportion of window height.
     stats_boot_df: pd.DataFrame | None = None,
@@ -182,59 +251,127 @@ def plot_dataframe(
     stats_exclude: List[str] = [],
     stats_exclude_left: List[str] = [],
     stats_exclude_right: List[str] = [],
+    stats_normality: bool | None = None,
     stats_paired: bool = True,
-    stats_paired_by: str | List[str] | None = None,
+    stats_pairs_index: str | List[str] | None = None,
     stats_sig: List[float] = [0.05, 0.01, 0.001],
     style: Literal['box', 'violin'] | None = 'box',
+    tick_label_fontcolour: str | None = None,
+    tick_label_fontsize: float | None = None,
+    tick_label_fontweight: str | None = None,
+    tick_label_pad: float | None = None,
     tick_length: float = 1.0,
     title: str | None = None,
+    title_fontsize: float | None = None,
+    title_pad: float | None = None,
     x_label: str | None = None,
-    x_label_fontweight: str = 'normal',
-    x_label_pad: float = 0,
+    x_label_fontcolour: str | None = None,
+    x_label_fontsize: float | None = None,
+    x_label_fontweight: str | None = None,
+    x_label_pad: float | None = None,
     x_label_x: float = 0.5,
     x_label_y: float = 0.02,
     x_lim: Tuple[float | None, float | None] | None = (None, None),
     x_order: List[str] | None = None,
-    x_width: float = 0.8,
     x_tick_label: List[str] | None = None,
-    x_label_fontsize: float | None = None,
-    x_tick_label_pad: float = 0,
+    x_tick_label_fontcolour: str | None = None,
+    x_tick_label_fontsize: float | None = None,
+    x_tick_label_fontweight: str | None = None,
+    x_tick_label_pad: float | None = None,
     x_tick_label_rot: float = 0,
+    x_width: float = 0.8,
     y_label: str | None = None,
+    y_label_fontcolour: str | None = None,
     y_label_fontsize: float | None = None,
-    y_label_fontweight: str = 'normal',
-    y_label_pad: float = 0,
+    y_label_fontweight: str | None = None,
+    y_label_pad: float | None = None,
     y_label_x: float = 0,
     y_label_y: float = 0.5,
     y_lim: Tuple[float | None, float | None] | None = (None, None),
-    y_tick_label_pad: float = 1.0,
+    y_tick_label_fontcolour: str | None = None,
+    y_tick_label_fontsize: float | None = None,
+    y_tick_label_fontweight: str | None = None,
+    y_tick_label_pad: float | None = None,
+    title_fontcolour: str | None = None,
+    title_above: bool = True,
+    legend_alpha: float = 1,
+    fontfamily: str = 'sans-serif',
+    axis_title_fontfamily: str | None = None,
+    label_fontfamily: str | None = None,
+    legend_fontfamily: str | None = None,
+    stats_bar_fontfamily: str | None = None,
+    tick_label_fontfamily: str | None = None,
+    title_fontfamily: str | None = None,
+    x_label_fontfamily: str | None = None,
+    x_tick_label_fontfamily: str | None = None,
+    y_label_fontfamily: str | None = None,
+    y_tick_label_fontfamily: str | None = None,
     ) -> None:
+    if not 0 <= legend_alpha <= 1:
+        raise ValueError("'legend_alpha' must be between 0 and 1.")
     if data is None:
         raise ValueError("'data' is None.")
     elif len(data) == 0:
         raise ValueError("DataFrame is empty.")
-    hue_hatches = arg_to_list(hue_hatch, str)
-    hue_labels = arg_to_list(hue_label, str)
+    hue_hatches = arg_to_list(hue_hatches, str)
+    hue_labels = arg_to_list(hue_labels, str)
     include_xs = arg_to_list(include_x, str)
     exclude_xs = arg_to_list(exclude_x, str)
-    if show_hue_connections and hue_connections_index is None:
-        raise ValueError(f"Please set 'hue_connections_index' to allow matching points between hues.")
-    if show_stats and stats_paired_by is None:
-        raise ValueError(f"Please set 'stats_paired_by' to determine sample pairing for Wilcoxon test.")
+    if show_hue_pairs and stats_pairs_index is None:
+        raise ValueError(f"Please set 'stats_pairs_index' to allow matching points between hues.")
+    if show_stats and stats_pairs_index is None:
+        raise ValueError(f"Please set 'stats_pairs_index' to determine sample pairing for stats tests.")
+    linecolour = __resolve_colour(linecolour)
+    fontcolour = __resolve_colour(fontcolour)
+    stats_bar_linecolour = __resolve_colour(stats_bar_linecolour) if stats_bar_linecolour is not None else linecolour
+    stats_bar_fontcolour = __resolve_colour(stats_bar_fontcolour) if stats_bar_fontcolour is not None else fontcolour
     x_tick_labels = arg_to_list(x_tick_label, str)
 
     # Set default fontsizes.
     axis_title_fontsize = axis_title_fontsize if axis_title_fontsize is not None else fontsize
-    x_label_fontsize = x_label_fontsize if x_label_fontsize is not None else fontsize
-    y_label_fontsize = y_label_fontsize if y_label_fontsize is not None else fontsize
-    if fontsize_legend is None:
-        fontsize_legend = fontsize
-    if fontsize_stats is None:
-        fontsize_stats = fontsize
-    if fontsize_tick_label is None:
-        fontsize_tick_label = fontsize
-    if fontsize_title is None:
-        fontsize_title = fontsize
+    axis_title_fontfamily = __resolve_kwarg(axis_title_fontfamily, fontfamily)
+    legend_fontfamily = __resolve_kwarg(legend_fontfamily, fontfamily)
+    stats_bar_fontfamily = __resolve_kwarg(stats_bar_fontfamily, fontfamily)
+    title_fontfamily = __resolve_kwarg(title_fontfamily, fontfamily)
+    legend_fontcolour = __resolve_colour(__resolve_kwarg(legend_fontcolour, fontcolour))
+    legend_fontsize = __resolve_kwarg(legend_fontsize, fontsize)
+    legend_fontweight = __resolve_kwarg(legend_fontweight, fontweight)
+    if stats_bar_fontsize is None:
+        stats_bar_fontsize = fontsize
+    if title_fontsize is None:
+        title_fontsize = fontsize
+    title_fontcolour = __resolve_colour(__resolve_kwarg(title_fontcolour, fontcolour))
+
+    # Resolve cascading overrides for axis label/tick label styling. Each property
+    # falls back, in order, from the most specific setting (e.g. 'x_label_fontsize')
+    # to the shared axis-label/tick-label setting (e.g. 'label_fontsize'/'tick_label_fontsize')
+    # to the global setting (e.g. 'fontsize'). Padding values are offsets (in points)
+    # from Matplotlib's defaults. Matplotlib's rc pads are absolute points tuned for
+    # its default 'font.size', so they are scaled by the element's fontsize to keep
+    # the same visual pad-to-text ratio at any fontsize/figure scale.
+    rc_fontsize = mpl.rcParams['font.size']
+    x_label_fontfamily = __resolve_kwarg(x_label_fontfamily, label_fontfamily, fontfamily)
+    y_label_fontfamily = __resolve_kwarg(y_label_fontfamily, label_fontfamily, fontfamily)
+    x_tick_label_fontfamily = __resolve_kwarg(x_tick_label_fontfamily, tick_label_fontfamily, fontfamily)
+    y_tick_label_fontfamily = __resolve_kwarg(y_tick_label_fontfamily, tick_label_fontfamily, fontfamily)
+    x_label_fontcolour = __resolve_colour(__resolve_kwarg(x_label_fontcolour, label_fontcolour, fontcolour))
+    x_label_fontsize = __resolve_kwarg(x_label_fontsize, label_fontsize, fontsize)
+    x_label_fontweight = __resolve_kwarg(x_label_fontweight, label_fontweight, fontweight)
+    x_label_pad = mpl.rcParams['axes.labelpad'] * x_label_fontsize / rc_fontsize + __resolve_kwarg(x_label_pad, label_pad, pad)
+    y_label_fontcolour = __resolve_colour(__resolve_kwarg(y_label_fontcolour, label_fontcolour, fontcolour))
+    y_label_fontsize = __resolve_kwarg(y_label_fontsize, label_fontsize, fontsize)
+    y_label_fontweight = __resolve_kwarg(y_label_fontweight, label_fontweight, fontweight)
+    y_label_pad = mpl.rcParams['axes.labelpad'] * y_label_fontsize / rc_fontsize + __resolve_kwarg(y_label_pad, label_pad, pad)
+    x_tick_label_fontcolour = __resolve_colour(__resolve_kwarg(x_tick_label_fontcolour, tick_label_fontcolour, fontcolour))
+    x_tick_label_fontsize = __resolve_kwarg(x_tick_label_fontsize, tick_label_fontsize, fontsize)
+    x_tick_label_fontweight = __resolve_kwarg(x_tick_label_fontweight, tick_label_fontweight, fontweight)
+    x_tick_label_pad = mpl.rcParams['xtick.major.pad'] * x_tick_label_fontsize / rc_fontsize + __resolve_kwarg(x_tick_label_pad, tick_label_pad, pad)
+    y_tick_label_fontcolour = __resolve_colour(__resolve_kwarg(y_tick_label_fontcolour, tick_label_fontcolour, fontcolour))
+    y_tick_label_fontsize = __resolve_kwarg(y_tick_label_fontsize, tick_label_fontsize, fontsize)
+    y_tick_label_fontweight = __resolve_kwarg(y_tick_label_fontweight, tick_label_fontweight, fontweight)
+    y_tick_label_pad = mpl.rcParams['ytick.major.pad'] * y_tick_label_fontsize / rc_fontsize + __resolve_kwarg(y_tick_label_pad, tick_label_pad, pad)
+    title_pad = __resolve_kwarg(title_pad, pad)
+    save_pad = mpl.rcParams['savefig.pad_inches'] * fontsize / rc_fontsize + save_pad
 
     # Filter data.
     for k, v in filt.items():
@@ -261,8 +398,13 @@ def plot_dataframe(
         x_order = list(sorted(data[x].unique()))
 
     # Determine x labels.
+    # 'observed=True' ensures we only count (x, hue) combinations that actually
+    # appear in the data - otherwise, if 'x'/'hue' are categorical (e.g. due to
+    # 'hue_order'), we'd get a count of 0 for every category not present for a
+    # given 'x' value, polluting the 'n=' label with zeros for hues that aren't
+    # actually plotted.
     groupby = x if hue is None else [x, hue]
-    count_map = data.groupby(groupby)[y].count()
+    count_map = data.groupby(groupby, observed=True)[y].count()
     if x_tick_labels is None:
         x_tick_labels = []
         for x_val in x_order:
@@ -274,11 +416,11 @@ def plot_dataframe(
                     ns = ns[:1]
             else:
                 ns = [count]
-            label = f"{x_val}\n(n={','.join([str(n) for n in ns])})" if show_n else x_val
+            label = f"{x_val}\n(n={','.join([str(n) for n in ns])})" if show_x_tick_label_counts else x_val
             x_tick_labels.append(label)
 
     # Create subplots if required.
-    figsize = figsize_to_inches(figsize)
+    figsize = __figsize_to_inches(figsize)
     if figsize_pixels is not None:
         figsize = tuple(np.array(figsize_pixels) / dpi)
     if n_cols is None:
@@ -320,11 +462,12 @@ def plot_dataframe(
         if hue_order is None:
             hue_order = list(sorted(data[hue].unique()))
 
-        # Calculate x width for each hue.
-        hue_width = x_width / len(hue_order) 
+        # Calculate x width for each hue, unless overridden.
+        if hue_width is None:
+            hue_width = x_width / len(hue_order)
 
         # Create map from hue to colour.
-        hue_palette = sns.color_palette(palette, n_colors=len(hue_order))
+        hue_palette = __resolve_palette(palette, len(hue_order))
         hue_colours = dict((h, hue_palette[i]) for i, h in enumerate(hue_order))
 
         if hue_labels is not None:
@@ -343,7 +486,7 @@ def plot_dataframe(
             raise ValueError(f"Length of 'show_legend' ({len(show_legend)}) should match number of rows ({n_rows}).")
         else:
             show_legends = show_legend
-
+    # Plot rows.
     # Plot rows.
     for i, show_legend in zip(range(n_rows), show_legends):
         # Split data.
@@ -352,7 +495,7 @@ def plot_dataframe(
 
         # Get x colours.
         if hue is None:
-            row_palette = sns.color_palette(palette, n_colors=len(row_x_order))
+            row_palette = __resolve_palette(palette, len(row_x_order))
             x_colours = dict((x, row_palette[i]) for i, x in enumerate(row_x_order))
 
         # Get row data.
@@ -431,13 +574,10 @@ def plot_dataframe(
                         hatch = hue_hatches[k] if hue_hatches is not None else None
                         if style == 'box':
                             # Plot box.
-                            res = inset_ax.boxplot(hue_df[y].dropna(), boxprops=dict(color=linecolour, facecolor=hue_colours[hue_name], linewidth=line_width), capprops=dict(color=linecolour, linewidth=line_width), flierprops=dict(color=linecolour, linewidth=line_width, marker='D', markeredgecolor=linecolour), medianprops=dict(color=linecolour, linewidth=line_width), patch_artist=True, positions=[hue_pos], showfliers=False, whiskerprops=dict(color=linecolour, linewidth=line_width), widths=hue_width)
+                            with mpl.rc_context({'hatch.linewidth': linewidth}):
+                                res = inset_ax.boxplot(hue_df[y].dropna(), boxprops=dict(color=linecolour, facecolor=hue_colours[hue_name], linewidth=linewidth), capprops=dict(color=linecolour, linewidth=linewidth), flierprops=dict(color=linecolour, linewidth=linewidth, marker='D', markeredgecolor=linecolour), medianprops=dict(color=linecolour, linewidth=linewidth), patch_artist=True, positions=[hue_pos], showfliers=False, whiskerprops=dict(color=linecolour, linewidth=linewidth), widths=hue_width)
                             if hatch is not None:
-                                mpl.rcParams['hatch.linewidth'] = line_width
                                 res['boxes'][0].set_hatch(hatch)
-                                # res['boxes'][0].set(hatch=hatch)
-                                # res['boxes'][0].set_edgecolor('white')
-                                # res['boxes'][0].set(facecolor='white')
 
                             # Save reference to plot for legend.
                             if not hue_label in hue_artists:
@@ -456,9 +596,9 @@ def plot_dataframe(
                         continue
                     x_pos = x_df.iloc[0]['x_pos']
                     if style == 'box':
-                        inset_ax.boxplot(x_df[y], boxprops=dict(color=linecolour, facecolor=x_colours[x_val], linewidth=line_width), capprops=dict(color=linecolour, linewidth=line_width), flierprops=dict(color=linecolour, linewidth=line_width, marker='D', markeredgecolor=linecolour), medianprops=dict(color=linecolour, linewidth=line_width), patch_artist=True, positions=[x_pos], showfliers=False, whiskerprops=dict(color=linecolour, linewidth=line_width))
+                        inset_ax.boxplot(x_df[y], boxprops=dict(color=linecolour, facecolor=x_colours[x_val], linewidth=linewidth), capprops=dict(color=linecolour, linewidth=linewidth), flierprops=dict(color=linecolour, linewidth=linewidth, marker='D', markeredgecolor=linecolour), medianprops=dict(color=linecolour, linewidth=linewidth), patch_artist=True, positions=[x_pos], showfliers=False, whiskerprops=dict(color=linecolour, linewidth=linewidth), widths=x_width)
                     elif style == 'violin':
-                        inset_ax.violinplot(x_df[y], positions=[x_pos])
+                        inset_ax.violinplot(x_df[y], positions=[x_pos], widths=x_width)
 
             # Plot points.
             if show_points:
@@ -467,22 +607,22 @@ def plot_dataframe(
                         hue_df = row_df[(row_df[x] == x_val) & (row_df[hue] == hue_name)]
                         if len(hue_df) == 0:
                             continue
-                        res = inset_ax.scatter(hue_df['x_pos'], hue_df[y], color=hue_colours[hue_name], edgecolors=linecolour, linewidth=line_width, s=marker_size, zorder=100)
+                        res = inset_ax.scatter(hue_df['x_pos'], hue_df[y], color=hue_colours[hue_name], edgecolors=linecolour, linewidth=linewidth, s=marker_size, zorder=100)
                         if not hue_label in hue_artists:
                             hue_artists[hue_label] = res
                 else:
                     x_df = row_df[row_df[x] == x_val]
-                    inset_ax.scatter(x_df['x_pos'], x_df[y], color=x_colours[x_val], edgecolors=linecolour, linewidth=line_width, s=marker_size, zorder=100)
+                    inset_ax.scatter(x_df['x_pos'], x_df[y], color=x_colours[x_val], edgecolors=linecolour, linewidth=linewidth, s=marker_size, zorder=100)
 
             # Identify connections between hues.
-            if hue is not None and show_hue_connections:
+            if hue is not None and show_hue_pairs:
                 # Get column/value pairs to group across hue levels.
                 # line_ids = row_df[(row_df[x] == x_val) & row_df['outlier']][outlier_cols]
                 x_df = row_df[(row_df[x] == x_val)]
-                if not show_hue_connections_inliers:
-                    line_ids = x_df[x_df['outlier']][hue_connections_index]
+                if not show_hue_pairs_inliers:
+                    line_ids = x_df[x_df['outlier']][stats_pairs_index]
                 else:
-                    line_ids = x_df[hue_connections_index]
+                    line_ids = x_df[stats_pairs_index]
 
                 # Drop duplicates.
                 line_ids = line_ids.drop_duplicates()
@@ -507,7 +647,7 @@ def plot_dataframe(
 
                     # Save line/label for legend.
                     artists.append(lines[0])
-                    label = ':'.join(line_id.tolist())
+                    label = ':'.join(str(v) for v in line_id.tolist())
                     labels.append(label)
 
                 # Annotate outlier legend.
@@ -516,10 +656,17 @@ def plot_dataframe(
                     main_legend = inset_ax.get_legend()
 
                     # Show outlier legend.
-                    inset_ax.legend(artists, labels, bbox_to_anchor=legend_bbox, borderaxespad=legend_borderaxespad, borderpad=legend_borderpad, fontsize=fontsize_legend, loc=legend_loc)
+                    outlier_legend = inset_ax.legend(artists, labels, bbox_to_anchor=legend_bbox, borderpad=mpl.rcParams['legend.borderpad'] + legend_borderpad, fontsize=legend_fontsize, labelcolor=legend_fontcolour, loc=legend_loc)
+                    for text in outlier_legend.get_texts():
+                        text.set_fontfamily(legend_fontfamily)
+                        text.set_fontweight(legend_fontweight)
+                    __set_legend_alpha(outlier_legend, legend_alpha)
 
-                    # Re-add main legend.
-                    inset_ax.add_artist(main_legend)
+                    # Re-add main legend, if one has been created yet. The main hue legend
+                    # is only added after this per-'x_val' loop completes, so 'main_legend'
+                    # will be None until the first time this block runs on a later 'x_val'.
+                    if main_legend is not None:
+                        inset_ax.add_artist(main_legend)
 
         # Show legend.
         if hue is not None:
@@ -530,13 +677,18 @@ def plot_dataframe(
                 labels, artists = list(zip(*[(h, hue_artists[h]) for h in hue_labels if h in hue_artists]))
 
                 # Show legend.
-                # legend = inset_ax.legend(artists, labels, borderaxespad=legend_borderaxespad, borderpad=legend_borderpad, bbox_to_anchor=legend_bbox, fontsize=fontsize_legend, loc=legend_loc)
+                # legend = inset_ax.legend(artists, labels, borderaxespad=legend_borderaxespad, borderpad=legend_borderpad, bbox_to_anchor=legend_bbox, fontsize=legend_fontsize, loc=legend_loc)
                 # Calculate anchor point for 'upper left' of legend.
-                legend = inset_ax.legend(artists, labels, bbox_to_anchor=legend_bbox, borderpad=legend_borderpad, fontsize=fontsize_legend, loc=legend_loc)
+                with mpl.rc_context({'hatch.linewidth': linewidth}):
+                    legend = inset_ax.legend(artists, labels, bbox_to_anchor=legend_bbox, borderpad=mpl.rcParams['legend.borderpad'] + legend_borderpad, fontsize=legend_fontsize, labelcolor=legend_fontcolour, loc=legend_loc)
+                for text in legend.get_texts():
+                    text.set_fontfamily(legend_fontfamily)
+                    text.set_fontweight(legend_fontweight)
                 frame = legend.get_frame()
                 frame.set_boxstyle('square')
                 frame.set_edgecolor('black')
-                frame.set_linewidth(line_width)
+                frame.set_linewidth(linewidth)
+                __set_legend_alpha(legend, legend_alpha)
 
         # Get pairs for stats tests.
         if show_stats:
@@ -578,12 +730,15 @@ def plot_dataframe(
 
             if hue is None:
                 for x_l, x_r in pairs:
-                    row_pivot_df = row_df.pivot(columns=x, index=stats_paired_by, values=y).reset_index()
+                    row_pivot_df = row_df.pivot(columns=x, index=stats_pairs_index, values=y).reset_index()
                     if x_l in row_pivot_df.columns and x_r in row_pivot_df.columns:
                         vals_l = row_pivot_df[x_l]
                         vals_r = row_pivot_df[x_r]
 
-                        p_val = __calculate_p_val(vals_l, vals_r, stats_alt, stats_paired, stats_sig)
+                        pair_label = f"{x}s: '{x_l}, {x_r}'"
+                        p_val = __calculate_p_val(vals_l, vals_r, stats_alt, stats_paired, stats_sig, stats_normality, pair_label)
+                        if p_val is None:
+                            continue
 
                         if p_val < stats_sig[0]:
                             sig_pairs.append((x_l, x_r))
@@ -602,7 +757,7 @@ def plot_dataframe(
                     for hue_l, hue_r in hue_pairs:
                         if stats_boot_df is not None:
                             # Load p-values from 'stats_boot_df'.
-                            x_pivot_df = x_df.pivot(columns=[hue], index=stats_paired_by, values=[y]).reset_index()
+                            x_pivot_df = x_df.pivot(columns=[hue], index=stats_pairs_index, values=[y]).reset_index()
                             if (y, hue_l) in x_pivot_df.columns and (y, hue_r) in x_pivot_df.columns:
                                 vals_l = x_pivot_df[y][hue_l]
                                 vals_r = x_pivot_df[y][hue_r]
@@ -633,12 +788,15 @@ def plot_dataframe(
                     else:
                         # Calculate p-values using stats tests.
                         for hue_l, hue_r in hue_pairs:
-                            x_pivot_df = x_df.pivot(columns=[hue], index=stats_paired_by, values=[y]).reset_index()
+                            x_pivot_df = x_df.pivot(columns=[hue], index=stats_pairs_index, values=[y]).reset_index()
                             if (y, hue_l) in x_pivot_df.columns and (y, hue_r) in x_pivot_df.columns:
                                 vals_l = x_pivot_df[y][hue_l]
                                 vals_r = x_pivot_df[y][hue_r]
 
-                                p_val = __calculate_p_val(vals_l, vals_r, stats_alt, stats_paired, stats_sig)
+                                pair_label = f"{x}: {x_val}, {hue}s: '{hue_l}, {hue_r}'"
+                                p_val = __calculate_p_val(vals_l, vals_r, stats_alt, stats_paired, stats_sig, stats_normality, pair_label)
+                                if p_val is None:
+                                    continue
 
                                 if p_val < stats_sig[0]:
                                     hue_sig_pairs.append((hue_l, hue_r))
@@ -765,7 +923,7 @@ def plot_dataframe(
                     # Plot bar.
                     y_min = y_grid_offset + y_idx * stats_bar_grid_spacing
                     y_max = y_min + stats_bar_height
-                    inset_ax.plot([x_left, x_left, x_right, x_right], [y_min, y_max, y_max, y_min], alpha=stats_bar_alpha, color=linecolour, linewidth=line_width)    
+                    inset_ax.plot([x_left, x_left, x_right, x_right], [y_min, y_max, y_max, y_min], color=stats_bar_linecolour, linewidth=linewidth)    
 
                     # Adjust y-axis limits if bar would be plotted outside of window.
                     # Unless y_lim is set manually.
@@ -777,7 +935,7 @@ def plot_dataframe(
                     # Plot p-value.
                     x_text = (x_left + x_right) / 2
                     y_text = y_max + stats_bar_text_offset
-                    inset_ax.text(x_text, y_text, p_val, alpha=stats_bar_alpha, fontsize=fontsize_stats, horizontalalignment='center', verticalalignment='center')
+                    inset_ax.text(x_text, y_text, p_val, color=stats_bar_fontcolour, fontfamily=stats_bar_fontfamily, fontsize=stats_bar_fontsize, horizontalalignment='center', verticalalignment='center')
 
                     # Save position of plotted stats bar.
                     if not x_l in y_idxs:
@@ -789,7 +947,11 @@ def plot_dataframe(
                     elif y_idx not in y_idxs[x_r]:
                         y_idxs[x_r] = list(sorted(y_idxs[x_r] + [y_idx]))
             else:
-                for hue_pairs, hue_p_vals in zip(filt_pairs, filt_p_vals):
+                for x_val, hue_pairs, hue_p_vals in zip(row_x_order, filt_pairs, filt_p_vals):
+                    # Re-filter 'x_df' to the current 'x_val' - this is required because 'x_df'
+                    # was left over (pointing at the last 'x_val') from the p-value calculation loop above.
+                    x_df = row_df[row_df[x] == x_val]
+
                     # Calculate 'y_grid_offset' - the bottom of the grid.
                     # For each pair, we calculate the max value of the data, as the bar should
                     # lie above this. Then we find the smallest of these max values across all pairs.
@@ -863,7 +1025,7 @@ def plot_dataframe(
                         # Plot bar.
                         y_min = y_grid_offset + y_idx * stats_bar_grid_spacing
                         y_max = y_min + stats_bar_height
-                        inset_ax.plot([x_left, x_left, x_right, x_right], [y_min, y_max, y_max, y_min], alpha=stats_bar_alpha, color=linecolour, linewidth=line_width)    
+                        inset_ax.plot([x_left, x_left, x_right, x_right], [y_min, y_max, y_max, y_min], color=stats_bar_linecolour, linewidth=linewidth)    
 
                         # Adjust y-axis limits if bar would be plotted outside of window.
                         # Unless y_lim is set manually.
@@ -875,7 +1037,7 @@ def plot_dataframe(
                         # Plot p-value.
                         x_text = (x_left + x_right) / 2
                         y_text = y_max + stats_bar_text_offset
-                        inset_ax.text(x_text, y_text, p_val, alpha=stats_bar_alpha, fontsize=fontsize_stats, horizontalalignment='center', verticalalignment='center')
+                        inset_ax.text(x_text, y_text, p_val, color=stats_bar_fontcolour, fontfamily=stats_bar_fontfamily, fontsize=stats_bar_fontsize, horizontalalignment='center', verticalalignment='center')
 
                         # Save position of plotted stats bar.
                         if not hue_l in y_idxs:
@@ -890,21 +1052,28 @@ def plot_dataframe(
         # Set axis title and labels.
         x_label = x_label if x_label is not None else ''
         y_label = y_label if y_label is not None else ''
-        inset_ax.set_xlabel(x_label, fontsize=x_label_fontsize, fontweight=x_label_fontweight, labelpad=x_label_pad, x=x_label_x, y=x_label_y)
-        inset_ax.set_ylabel(y_label, fontsize=y_label_fontsize, fontweight=y_label_fontweight, labelpad=y_label_pad, x=y_label_x, y=y_label_y)
+        inset_ax.set_xlabel(x_label, color=x_label_fontcolour, fontfamily=x_label_fontfamily, fontsize=x_label_fontsize, fontweight=x_label_fontweight, labelpad=x_label_pad, x=x_label_x, y=x_label_y)
+        inset_ax.set_ylabel(y_label, color=y_label_fontcolour, fontfamily=y_label_fontfamily, fontsize=y_label_fontsize, fontweight=y_label_fontweight, labelpad=y_label_pad, x=y_label_x, y=y_label_y)
         if axis_titles[i] is not None:
-            inset_ax.set_title(axis_titles[i], fontsize=axis_title_fontsize, fontweight=axis_title_fontweight, rotation=axis_title_rotations[i], x=axis_title_xs[i], y=axis_title_ys[i])
+            inset_ax.set_title(axis_titles[i], color=fontcolour, fontfamily=axis_title_fontfamily, fontsize=axis_title_fontsize, fontweight=axis_title_fontweight, rotation=axis_title_rotations[i], x=axis_title_xs[i], y=axis_title_ys[i])
                 
         # Set axis tick labels.
         inset_ax.set_xticks(list(range(len(row_x_tick_labels))))
         if show_x_tick_labels:
-            inset_ax.set_xticklabels(row_x_tick_labels, fontsize=fontsize_tick_label, rotation=x_tick_label_rot)
+            inset_ax.set_xticklabels(row_x_tick_labels, color=x_tick_label_fontcolour, fontfamily=x_tick_label_fontfamily, fontsize=x_tick_label_fontsize, fontweight=x_tick_label_fontweight, rotation=x_tick_label_rot)
         else:
             inset_ax.set_xticklabels([])
 
+        inset_ax.tick_params(length=tick_length, which='both', width=linewidth)
+
         # Set tick label font size and padding.
-        inset_ax.tick_params(axis='x', labelsize=fontsize_tick_label, pad=x_tick_label_pad, which='major')
-        inset_ax.tick_params(axis='y', labelsize=fontsize_tick_label, pad=y_tick_label_pad, which='major')
+        inset_ax.tick_params(axis='x', labelcolor=x_tick_label_fontcolour, labelsize=x_tick_label_fontsize, pad=x_tick_label_pad, which='major')
+        inset_ax.tick_params(axis='y', labelcolor=y_tick_label_fontcolour, labelsize=y_tick_label_fontsize, pad=y_tick_label_pad, which='major')
+        # 'tick_params' doesn't support a 'fontweight'/'labelweight' kwarg - x tick label
+        # fontweight is already set via 'set_xticklabels' above, so only the y-axis
+        # (auto-generated numeric) tick labels need setting directly here.
+        for tick_label in inset_ax.get_yticklabels():
+            tick_label.set_fontweight(y_tick_label_fontweight)
 
         # Set y axis major ticks.
         if major_tick_freq is not None:
@@ -940,35 +1109,189 @@ def plot_dataframe(
             minor_ticks = np.linspace(minor_tick_min, minor_tick_max, n_minor_ticks)
             inset_ax.set_yticks(minor_ticks, minor=True)
 
+        for axis, family in [(inset_ax.xaxis, x_tick_label_fontfamily), (inset_ax.yaxis, y_tick_label_fontfamily)]:
+            for tick in axis.get_major_ticks() + axis.get_minor_ticks():
+                tick.label1.set_fontfamily(family)
+                tick.label2.set_fontfamily(family)
+            axis.get_offset_text().set_fontfamily(family)
+
         # Set y grid lines.
-        inset_ax.grid(alpha=0.1, axis='y', color='grey', linewidth=line_width)
+        inset_ax.grid(alpha=0.1, axis='y', color='grey', linewidth=linewidth)
         inset_ax.set_axisbelow(True)
 
-        # Set axis spine/tick linewidths and tick lengths.
+        # Set axis spine linewidths.
         spines = ['top', 'bottom','left','right']
         for spine in spines:
-            inset_ax.spines[spine].set_linewidth(line_width)
-        inset_ax.tick_params(length=tick_length, which='both', width=line_width)
+            inset_ax.spines[spine].set_linewidth(linewidth)
 
     # Set title.
     okwargs = dict(
-        fontsize=fontsize_title,
+        color=title_fontcolour,
+        fontfamily=title_fontfamily,
+        fontsize=title_fontsize,
         style='italic',
     )
+    # Matplotlib positions a default suptitle at y=0.98; title_pad adds points
+    # above or below that position.
+    fig_height_inches = fig.get_size_inches()[1]
+    pad_fraction = title_pad / (72.0 * fig_height_inches)
+    if title_above:
+        okwargs['y'] = 0.98 + pad_fraction
+    else:
+        # Include tick/axis labels in the bottom boundary, not just the axes box.
+        fig.draw_without_rendering()
+        bottom_y = min(
+            bbox.transformed(fig.transFigure.inverted()).y0
+            for axis in fig.axes
+            if (bbox := axis.get_tightbbox()) is not None
+        )
+        baseline_gap = mpl.rcParams['axes.titlepad'] * title_fontsize / rc_fontsize / (72.0 * fig_height_inches)
+        okwargs['y'] = min(0.02, bottom_y - baseline_gap) - pad_fraction
     fig.suptitle(title, **okwargs)
 
     # Save plot to disk.
     if savepath is not None:
-        savepath = escape_filepath(savepath)
+        savepath = resolve_filepath(savepath)
         dirpath = os.path.dirname(savepath)
         if not os.path.exists(dirpath):
             os.makedirs(dirpath)
         fig.savefig(savepath, bbox_inches='tight', pad_inches=save_pad)
-        logging.info(f"Saved plot to '{savepath}'.")
+        logger.info(f"Saved plot to '{savepath}'.")
 
     # Show plot.
     if show_figure:
         fig.show()
+
+def __add_outlier_info(df, x, y, hue):
+    if hue is not None:
+        groupby = [hue, x]
+    else:
+        groupby = x
+    q1_map = df.groupby(groupby, observed=True)[y].quantile(.25)
+    q3_map = df.groupby(groupby, observed=True)[y].quantile(.75)
+    def q_func_build(qmap):
+        def q_func(row):
+            if isinstance(groupby, list):
+                key = tuple(row[groupby])
+            else:
+                key = row[groupby]
+            return qmap[key]
+        return q_func
+    q1 = df.apply(q_func_build(q1_map), axis=1)
+    df = df.assign(q1=q1)
+    df = df.assign(q3=df.apply(q_func_build(q3_map), axis=1))
+    df = df.assign(iqr=df.q3 - df.q1)
+    df = df.assign(outlier_lim_low=df.q1 - 1.5 * df.iqr)
+    df = df.assign(outlier_lim_high=df.q3 + 1.5 * df.iqr)
+    df = df.assign(outlier=(df[y] < df.outlier_lim_low) | (df[y] > df.outlier_lim_high))
+    return df
+
+def __calculate_p_val(
+    a: List[float],
+    b: List[float],
+    stats_alt: Literal['greater', 'less', 'two-sided'],
+    stats_paired: bool,
+    stats_sig: List[float],
+    stats_normality: bool | None,
+    pair_label: str,
+    ) -> float | None:
+
+    if stats_paired:
+        if np.any(a.isna()) or np.any(b.isna()):
+            raise ValueError(f"Unpaired data... add more info.")
+
+        # Can't calculate paired test without differences - skip this pair rather
+        # than failing the whole plot.
+        if np.all(b - a == 0):
+            logger.info(f"[{pair_label}]: paired data is identical, skipping stats test.")
+            return None
+    else:
+        # Remove 'nan' values.
+        a = a[~a.isna()]
+        b = b[~b.isna()]
+
+    # Check for presence of data.
+    if len(a) == 0 or len(b) == 0:
+        raise ValueError(f"Empty data... add more info.")
+
+    # Decide whether to treat the data as normally distributed. If 'stats_normality' is
+    # explicitly set, honour it. Otherwise test for normality using the Shapiro-Wilk test
+    # (on the paired differences for the paired case, as that's the quantity assumed
+    # normal by a paired t-test; on each group separately for the unpaired case).
+    normality_alpha = 0.05
+    min_shapiro_n = 3
+    if stats_normality is not None:
+        is_normal = stats_normality
+    elif stats_paired:
+        diffs = np.asarray(b) - np.asarray(a)
+        if len(diffs) >= min_shapiro_n:
+            _, normality_p_val = scipy.stats.shapiro(diffs)
+            is_normal = normality_p_val >= normality_alpha
+        else:
+            is_normal = False
+    else:
+        if len(a) >= min_shapiro_n and len(b) >= min_shapiro_n:
+            _, normality_p_val_a = scipy.stats.shapiro(a)
+            _, normality_p_val_b = scipy.stats.shapiro(b)
+            is_normal = normality_p_val_a >= normality_alpha and normality_p_val_b >= normality_alpha
+        else:
+            is_normal = False
+
+    # Calculate p-value using the appropriate test.
+    if stats_paired:
+        if is_normal:
+            test_name = 'paired t-test'
+            _, p_val = scipy.stats.ttest_rel(a, b, alternative=stats_alt)
+        else:
+            test_name = 'Wilcoxon signed-rank test'
+            _, p_val = scipy.stats.wilcoxon(a, b, alternative=stats_alt)
+    else:
+        if is_normal:
+            test_name = "Welch's t-test"
+            _, p_val = scipy.stats.ttest_ind(a, b, alternative=stats_alt, equal_var=False)
+        else:
+            test_name = 'Mann-Whitney U test'
+            _, p_val = scipy.stats.mannwhitneyu(a, b, alternative=stats_alt)
+
+    logger.info(f"[{pair_label}]: {'normality violated' if not is_normal else 'normality met'}, using {test_name}.")
+
+    return p_val
+
+def __format_p_vals(
+    p_vals: List[float],
+    stats_sig: List[float]) -> List[str]:
+    p_vals_f = []
+    for p in p_vals:
+        p_f = ''
+        for s in stats_sig:
+            if p < s:
+                p_f += '*'
+            else:
+                break
+        p_vals_f.append(p_f)
+    return p_vals_f
+
+def __set_axes_limits(
+    parent_ax: mpl.axes.Axes,
+    x_lim: Tuple[float, float],
+    y_lim: Tuple[float, float],
+    inset_ax: mpl.axes.Axes | None = None) -> mpl.axes.Axes:
+    # Set parent axes limits.
+    parent_ax.set_xlim(*x_lim)
+    parent_ax.set_ylim(*y_lim)
+    # parent_ax.axis('off')
+
+    # Create inset if not passed.
+    if inset_ax is None:
+        # Don't create inset for now.
+        # inset_ax = parent_ax.inset_axes([x_lim[0], y_lim[0], x_lim[1] - x_lim[0], y_lim[1] - y_lim[0]], transform=parent_ax.transData)
+        inset_ax = parent_ax
+
+    # Set inset axis limits.
+    inset_ax.set_xlim(*x_lim)
+    inset_ax.set_ylim(*y_lim)
+
+    return inset_ax
 
 @alias_kwargs(
     ('p', 'points'),
@@ -1084,6 +1407,10 @@ def plot_slice(
     x_label: str | None = None,
     y_label: str | None = None,
     ) -> mpl.axes.Axes | None:
+    # Resolve labels.
+    labels = to_numpy(labels)
+    labels = __resolve_labels(labels, dim=2)
+
     if data is None:
         assert labels is not None, "Labels must be provided if data is None."
         data = np.zeros(labels.shape[-2:])
@@ -1093,13 +1420,14 @@ def plot_slice(
     affine = to_numpy(affine)
     orientation = arg_default(orientation, orientation, get_orientation(2))
 
-    # Resolve labels.
-    labels = to_numpy(labels)
-    labels = __resolve_labels(labels, dim=2)
-
     data, affine, _, labels = __resolve_orientation(orientation, data, affine=affine, labels=labels)
 
     origin_x, origin_y = __get_origin_2d(orientation)
+
+    if invert_intensity:
+        data = np.max(data) - data
+    if hist_eq:
+        data = hist_eq_fn(data)
 
     # Resolve window to vmin/vmax.
     vmin, vmax = __resolve_window(window, affine=affine, data=data, label_names=label_names, labels=labels, vmax=vmax, vmin=vmin)
@@ -1143,10 +1471,6 @@ def plot_slice(
     # Plot the image.
     if crop_box is not None:
         data = data[crop_box[0, 0]:crop_box[1, 0] + 1, crop_box[0, 1]:crop_box[1, 1] + 1]
-    if invert_intensity:
-        data = np.max(data) - data
-    if hist_eq:
-        data = hist_eq_fn(data)
     ax.imshow(data.T, aspect=aspect, cmap=cmap, origin=origin_y, vmax=vmax, vmin=vmin)
     if origin_x == 'upper':
         ax.invert_xaxis()
@@ -1366,6 +1690,10 @@ def plot_volume(
     vmax: Number | None = None,
     window: Window | None = None,
     ) -> np.ndarray | None:
+    # Resolve labels.
+    labels = to_numpy(labels)
+    labels = __resolve_labels(labels, dim=3)
+
     if data is None:
         assert labels is not None, "Labels must be provided if data is None."
         data = np.zeros(labels.shape[-3:])
@@ -1379,10 +1707,6 @@ def plot_volume(
     assert_3d(data)
     affine = to_numpy(affine)
     orientation = arg_default(orientation, orientation, get_orientation(3))
-
-    # Resolve labels.
-    labels = to_numpy(labels)
-    labels = __resolve_labels(labels, dim=3)
 
     # Changes to the display orientation (i.e. LPS+ by default) if passed data is in a
     # different orientation.
@@ -1400,12 +1724,12 @@ def plot_volume(
             labels, _ = rotate_image(labels, 0, affine=affine, fill=0, output_affine=out_affine, output_size=data.shape)
         affine = out_affine
 
-    # Resolve window to vmin/vmax.
-    vmin, vmax = __resolve_window(window, affine=affine, data=data, label_names=label_names, labels=labels, vmax=vmax, vmin=vmin)
-
-    # Histogram equalisation (applied to full volume for consistent slices across views).
+    # Histogram equalisation is applied to the full volume for consistent slices across views.
     if hist_eq:
         data = hist_eq_fn(data)
+
+    # Resolve window to vmin/vmax.
+    vmin, vmax = __resolve_window(window, affine=affine, data=data, label_names=label_names, labels=labels, vmax=vmax, vmin=vmin)
 
     # Resolve planes.
     planes = __resolve_planes(planes, affine=affine)
@@ -2121,7 +2445,7 @@ def __resolve_window(
     data: Image | None = None,
     labels: BatchLabelImage | None = None,
     label_names: List[RegionID] | None = None,
-    label_margin: float = 100,
+    label_margin: float = 50,
     vmin: float | None = None,
     vmax: float | None = None,
     ) -> tuple[float | None, float | None]:

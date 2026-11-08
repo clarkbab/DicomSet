@@ -120,6 +120,7 @@ def from_ct_dicom(
     check_orientation: bool = True,
     check_xy_positions: bool = True,
     check_z_spacing: bool = True,
+    fill: float = -1024,
     progress_callback: Callable[[int, int], None] | None = None,
     return_ct: bool = False,
     tol: float = DEFAULT_TOL_MM,
@@ -178,18 +179,41 @@ def from_ct_dicom(
         if xy_poses.shape[0] > 1:
             raise ValueError(f"CT slices have inconsistent 'ImagePositionPatient' x/y values: {xy_poses}.")
 
-    # Get z spacings.
-    z_pos = list(sorted([c.ImagePositionPatient[2] for c in cts]))
-    z_diffs = np.diff(z_pos)
-    z_diffs = round(z_diffs, tol=DEFAULT_TOL_MM)
-    z_freqs = Counter(z_diffs)
-    if check_z_spacing and len(z_freqs.keys()) > 1:
-        raise ValueError(f"CT slices have inconsistent 'ImagePositionPatient' z spacing frequencies: {z_freqs}.")
-    # If we're ignoring multiple diffs, then take the most frequent diff.
-    z_diff = sorted(z_freqs.items(), key=lambda i: i[1])[-1][0] 
-
     # Sort CTs by z position, smallest first.
-    cts = list(sorted(cts, key=lambda c: c.ImagePositionPatient[2]))
+    cts = list(sorted(cts, key=lambda c: float(c.ImagePositionPatient[2])))
+    z_pos = np.array([float(c.ImagePositionPatient[2]) for c in cts])
+
+    # Infer z spacing as the most frequent spacing between consecutive slices.
+    if len(cts) > 1:
+        z_diffs = np.diff(z_pos)
+        z_diffs_rounded = round(z_diffs, tol=tol)
+        z_freqs = Counter(z_diffs_rounded.tolist())
+        z_diff_mode = z_freqs.most_common(1)[0][0]
+        # Average the raw diffs so that rounding error doesn't accumulate over the volume.
+        z_diff = float(z_diffs[z_diffs_rounded == z_diff_mode].mean())
+        if z_diff <= tol:
+            raise ValueError(f"Couldn't infer a positive CT z spacing, most frequent spacing was {z_diff_mode}. Spacing frequencies: {dict(z_freqs)}.")
+        if check_z_spacing and len(z_freqs) > 1:
+            logger.warn(f"CT slices have inconsistent 'ImagePositionPatient' z spacing frequencies: {dict(z_freqs)}. Using most frequent spacing {z_diff}.")
+    else:
+        # A single slice has no spacing between slices, fall back to its thickness.
+        z_diff = float(getattr(cts[0], 'SliceThickness', None) or 1.0)
+        logger.warn(f"Only one CT slice found, using z spacing of {z_diff}.")
+
+    # Place slices on the regular z grid, so that missing slices leave gaps instead of compressing the volume.
+    z_idxs_float = (z_pos - z_pos[0]) / z_diff
+    z_idxs = np.round(z_idxs_float).astype(int)
+    if check_z_spacing:
+        off_grid = np.abs(z_idxs_float - z_idxs) * z_diff > tol
+        if off_grid.any():
+            raise ValueError(f"CT slices at z positions {z_pos[off_grid].tolist()} can't be placed on the grid inferred from z spacing {z_diff} (starting at z={z_pos[0]}).")
+        duplicates = np.unique(z_idxs[np.diff(z_idxs, prepend=-1) == 0])
+        if len(duplicates) > 0:
+            raise ValueError(f"Multiple CT slices map to the same z position(s) {(z_pos[0] + duplicates * z_diff).tolist()} on the grid inferred from z spacing {z_diff}.")
+    n_slices = int(z_idxs[-1]) + 1
+    missing_idxs = sorted(set(range(n_slices)) - set(z_idxs.tolist()))
+    if len(missing_idxs) > 0:
+        logger.warn(f"CT series is missing {len(missing_idxs)} slice(s) at z positions {[float(z_pos[0] + i * z_diff) for i in missing_idxs]}. Filling with value {fill}.")
 
     # Calculate origin.
     # Indexing checked that all 'ImagePositionPatient' keys were the same for the series.
@@ -201,31 +225,33 @@ def from_ct_dicom(
     size = (
         cts[0].pixel_array.shape[1],
         cts[0].pixel_array.shape[0],
-        len(cts)
+        n_slices,
     )
 
     # Calculate spacing.
-    # Indexing checked that CT slices were equally spaced in z-dimension.
     spacing = (
         float(cts[0].PixelSpacing[0]),
         float(cts[0].PixelSpacing[1]),
         z_diff,
     )
 
-    # Create CT data - sorted by z-position.
-    data = np.zeros(shape=size)
-    for i, c in enumerate(cts):
+    # Create CT data - slices are placed by z-position, missing slices are filled.
+    data = np.full(size, fill, dtype=float)
+    slice_cts = [None] * n_slices
+    for i, c in zip(z_idxs, cts):
         # Convert values to HU.
         slice_data = np.transpose(c.pixel_array)      # 'pixel_array' contains row-first image data.
         slice_data = c.RescaleSlope * slice_data + c.RescaleIntercept
 
         # Add slice data.
         data[:, :, i] = slice_data
+        slice_cts[i] = c
 
     affine = create_affine(spacing, origin)
 
+    # Returned CTs align with the volume's z-slices, with 'None' for filled slices.
     if return_ct:
-        return data, affine, cts
+        return data, affine, slice_cts
     return data, affine
 
 def from_rtdose_dicom(

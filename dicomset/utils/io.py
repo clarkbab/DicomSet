@@ -38,7 +38,8 @@ def is_file(
     return bool(ext)
 
 def load_csv(
-    filepath: FilePath,
+    filepath: FilePath | List[FilePath],
+    date_cols: str | List[str] | None = None,
     exists_only: bool = False,
     filters: Dict[str, Any] = {},
     map_cols: Dict[str, str] = {},
@@ -46,34 +47,47 @@ def load_csv(
     eval_cols: str | List[str] | None = None,
     **kwargs,
     ) -> pd.DataFrame | bool:
-    filepath = resolve_filepath(filepath)
-    if os.path.exists(filepath):
-        if exists_only:
-            return True
-    else:
-        if exists_only:
-            return False
-        else:
-            raise ValueError(f"CSV at filepath '{filepath}' not found.")
+    filepaths = arg_to_list(filepath, str)
+    filepaths = [resolve_filepath(f) for f in filepaths]
+    missing_filepaths = [f for f in filepaths if not os.path.exists(f)]
+    if exists_only:
+        return len(missing_filepaths) == 0
+    elif len(missing_filepaths) > 0:
+        raise ValueError(f"CSV(s) not found: {missing_filepaths}.")
 
-    # Load CSV.
+    # Load CSVs.
     map_types['patient-id'] = str
     map_types['study-id'] = str
     map_types['series-id'] = str
-    df = pd.read_csv(filepath, dtype=map_types, **kwargs)
+    eval_cols = arg_to_list(eval_cols, str)
+    date_cols = arg_to_list(date_cols, str)
+    dfs = []
+    for f in filepaths:
+        df = pd.read_csv(f, dtype=map_types, **kwargs)
 
-    # Filter out nan rows - was messing with "ast.literal_eval".
-    df = df.dropna(axis=0, how='all')
+        # Filter out nan rows - was messing with "ast.literal_eval".
+        df = df.dropna(axis=0, how='all')
 
-    # Map column names.
-    df = df.rename(columns=map_cols)
+        # Map column names.
+        df = df.rename(columns=map_cols)
 
-    # Evaluate columns as literals.
-    if eval_cols is not None:
-        eval_cols = arg_to_list(eval_cols, str)
-        for c in eval_cols:
-            if c in df.columns:
-                df[c] = df[c].apply(lambda s: ast.literal_eval(s))
+        # Evaluate columns as literals.
+        if eval_cols is not None:
+            for c in eval_cols:
+                if c in df.columns:
+                    df[c] = df[c].apply(lambda s: ast.literal_eval(s))
+
+        if date_cols is not None:
+            for c in date_cols:
+                if c in df.columns:
+                    parsed = pd.to_datetime(df[c], errors='coerce')
+                    df[c] = parsed.dt.to_pydatetime()
+                    df[c] = df[c].where(parsed.notna(), None)
+
+        dfs.append(df)
+
+    # Concatenate CSVs loaded from multiple filepaths.
+    df = pd.concat(dfs, axis=0, ignore_index=True)
 
     # Apply filters.
     for k, v in filters.items():

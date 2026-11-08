@@ -3,7 +3,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from ...typing import DatasetID
-from ...utils.geometry import diameter, volume
+from ...utils.geometry import centre_of_mass, diameter, volume
 from ...utils.io import save_csv
 from ...utils.pandas import append_row
 from ..dataset import NiftiDataset
@@ -46,14 +46,17 @@ def create_regions_report(
 
                     # Calculate metrics.
                     metrics = [
+                        'centroid',     # Same as the centre of mass for uniform-density objects (e.g. regions).
                         'diameter-cm',
                         'diameter-mm',
                         'volume-cm3',
                         'volume-mm3',
                     ]
+                    centroid = centre_of_mass(rd, affine=ref_affine)
                     diam_mm = diameter(rd, affine=ref_affine)
                     vol_mm3 = volume(rd, affine=ref_affine)
                     values = [
+                        centroid,
                         diam_mm / 10,
                         diam_mm,
                         vol_mm3 / 1000,

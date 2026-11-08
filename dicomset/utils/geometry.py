@@ -4,7 +4,7 @@ import scipy
 import torch
 from typing import Callable, List, Tuple
 
-from ..typing import AffineMatrix, BatchChannelImage, BatchImage, BatchLabelImage, Box, Image, LabelImage, Landmark, Landmarks, Number, Orientation, Pixel, Point, Points, Size, Spacing, SpatialDim, Voxel
+from ..typing import AffineMatrix, BatchChannelImage, BatchImage, BatchLabelImage, Box, Direction, Image, LabelImage, Landmark, Landmarks, Number, Orientation, Pixel, Point, Points, Size, Spacing, SpatialDim, Voxel
 from .args import alias_kwargs, arg_to_list
 from .assertions import assert_image, assert_orientation
 from .conversion import to_numpy, to_tensor, to_tuple
@@ -40,11 +40,9 @@ def affine_spacing(
 
     return spacing
 
-# Direction cosine matrix (columns are unit vectors giving the world direction of each
-# image axis) - i.e. 'affine[:dim, :dim] == direction * spacing'.
 def affine_direction(
     affine: AffineMatrix,
-    ) -> np.ndarray:
+    ) -> Direction:
     affine, return_type = to_tensor(affine, return_type=True)
     dim = affine.shape[0] - 1
     spacing = torch.linalg.norm(affine[:dim, :dim], dim=0)
@@ -113,8 +111,12 @@ def change_image_orientation(
     old_pairs = [pair(c) for c in old_orientation]
     new_pairs = [pair(c) for c in new_orientation]
     perm = [old_pairs.index(p) for p in new_pairs]
+    # Leading axes (e.g. batch/channel) are left untouched, only the final 'dim' axes are spatial.
+    n_lead = image.ndim - dim
+    if n_lead < 0:
+        raise ValueError(f"Image has {image.ndim} dims, expected at least {dim} spatial dims.")
     if perm != list(range(dim)):
-        image = image.permute(*perm)
+        image = image.permute(*range(n_lead), *[n_lead + p for p in perm])
         affine[:dim, :dim] = affine[:dim, :dim][np.ix_(perm, perm)]     # Permute the rotation/scale part.
         affine[:dim, dim] = affine[perm, dim]                           # Permute the translation part.
 
@@ -127,9 +129,9 @@ def change_image_orientation(
     flip_axes = []
     for i in range(dim):
         if old_orientation[perm[i]] != new_orientation[i]:
-            n = image.shape[i]
+            n = image.shape[n_lead + i]
             o_i_new[i] = n - o_i[i] - 1
-            flip_axes.append(i)
+            flip_axes.append(n_lead + i)
     if len(flip_axes) > 0:
         image = torch.flip(image, dims=flip_axes)
     image = image.contiguous()
@@ -251,7 +253,7 @@ def compute_channel_or_spatial_geometry(
 def create_affine(
     spacing: Spacing | None = None,
     origin: Point | None = None,
-    direction: np.ndarray | None = None,
+    direction: Direction | None = None,
     dim: SpatialDim | None = None,
     ) -> AffineMatrix:
     # Resolve dim.
