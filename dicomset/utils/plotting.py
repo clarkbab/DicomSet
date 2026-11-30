@@ -730,7 +730,7 @@ def plot_dataframe(
 
             if hue is None:
                 for x_l, x_r in pairs:
-                    row_pivot_df = row_df.pivot(columns=x, index=stats_pairs_index, values=y).reset_index()
+                    row_pivot_df = row_df.pivot(columns=x, index=stats_pairs_index, values=y)
                     if x_l in row_pivot_df.columns and x_r in row_pivot_df.columns:
                         vals_l = row_pivot_df[x_l]
                         vals_r = row_pivot_df[x_r]
@@ -788,7 +788,7 @@ def plot_dataframe(
                     else:
                         # Calculate p-values using stats tests.
                         for hue_l, hue_r in hue_pairs:
-                            x_pivot_df = x_df.pivot(columns=[hue], index=stats_pairs_index, values=[y]).reset_index()
+                            x_pivot_df = x_df.pivot(columns=[hue], index=stats_pairs_index, values=[y])
                             if (y, hue_l) in x_pivot_df.columns and (y, hue_r) in x_pivot_df.columns:
                                 vals_l = x_pivot_df[y][hue_l]
                                 vals_r = x_pivot_df[y][hue_r]
@@ -1187,8 +1187,8 @@ def __add_outlier_info(df, x, y, hue):
     return df
 
 def __calculate_p_val(
-    a: List[float],
-    b: List[float],
+    a: pd.Series,
+    b: pd.Series,
     stats_alt: Literal['greater', 'less', 'two-sided'],
     stats_paired: bool,
     stats_sig: List[float],
@@ -1198,7 +1198,12 @@ def __calculate_p_val(
 
     if stats_paired:
         if np.any(a.isna()) or np.any(b.isna()):
-            raise ValueError(f"Unpaired data... add more info.")
+            missing_a = a.index[a.isna()].tolist()
+            missing_b = b.index[b.isna()].tolist()
+            raise ValueError(
+                f"[{pair_label}] Unpaired data when pairing by {a.index.names}. Missing or NaN values found for: "
+                f"{a.name!r} - {missing_a}; {b.name!r} - {missing_b}."
+            )
 
         # Can't calculate paired test without differences - skip this pair rather
         # than failing the whole plot.
