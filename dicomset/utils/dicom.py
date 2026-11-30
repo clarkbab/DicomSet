@@ -81,7 +81,7 @@ def __add_slice_contours(
     # Velocity has an issue with loading contours that contain less than 3 points.
     for i, c in enumerate(contours_coords):
         if len(c) < 3:
-            logger.warn(f"Contour {i} of slice {idx} contains only {len(c)} points: {c}. Velocity will not like this.")
+            logger.warning(f"Contour {i} of slice {idx} contains only {len(c)} points: {c}. Velocity will not like this.")
 
     # 'contours_coords' is a list of contour coordinates, i.e. multiple contours are possible per slice,
     # - rtstruct masks can be disjoint in space.
@@ -194,11 +194,11 @@ def from_ct_dicom(
         if z_diff <= tol:
             raise ValueError(f"Couldn't infer a positive CT z spacing, most frequent spacing was {z_diff_mode}. Spacing frequencies: {dict(z_freqs)}.")
         if check_z_spacing and len(z_freqs) > 1:
-            logger.warn(f"CT slices have inconsistent 'ImagePositionPatient' z spacing frequencies: {dict(z_freqs)}. Using most frequent spacing {z_diff}.")
+            logger.warning(f"CT slices have inconsistent 'ImagePositionPatient' z spacing frequencies: {dict(z_freqs)}. Using most frequent spacing {z_diff}.")
     else:
         # A single slice has no spacing between slices, fall back to its thickness.
         z_diff = float(getattr(cts[0], 'SliceThickness', None) or 1.0)
-        logger.warn(f"Only one CT slice found, using z spacing of {z_diff}.")
+        logger.warning(f"Only one CT slice found, using z spacing of {z_diff}.")
 
     # Place slices on the regular z grid, so that missing slices leave gaps instead of compressing the volume.
     z_idxs_float = (z_pos - z_pos[0]) / z_diff
@@ -213,7 +213,7 @@ def from_ct_dicom(
     n_slices = int(z_idxs[-1]) + 1
     missing_idxs = sorted(set(range(n_slices)) - set(z_idxs.tolist()))
     if len(missing_idxs) > 0:
-        logger.warn(f"CT series is missing {len(missing_idxs)} slice(s) at z positions {[float(z_pos[0] + i * z_diff) for i in missing_idxs]}. Filling with value {fill}.")
+        logger.warning(f"CT series is missing {len(missing_idxs)} slice(s) at z positions {[float(z_pos[0] + i * z_diff) for i in missing_idxs]}. Filling with value {fill}.")
 
     # Calculate origin.
     # Indexing checked that all 'ImagePositionPatient' keys were the same for the series.

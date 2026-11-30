@@ -56,7 +56,7 @@ class DicomStudy(IndexWithErrorsMixin, Study):
         ) -> DicomSeries | None:
         serieses = self.list_series(modality)
         if show_warning and len(serieses) > 1:
-            logger.warn(f"More than one '{modality}' series found for '{self}', defaulting to latest.")
+            logger.warning(f"More than one '{modality}' series found for '{self}', defaulting to latest.")
         return self.series(serieses[-1], modality) if len(serieses) > 0 else None
 
     def has_series(

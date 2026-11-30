@@ -47,7 +47,7 @@ class StructMap:
                                 expanded.append(d)
                                 matched_one = True
                         if not matched_one:
-                            logger.warn(f"StructMap regexp '{vi}' did not match any disk IDs. Is it correct?")
+                            logger.warning(f"StructMap regexp '{vi}' did not match any disk IDs. Is it correct?")
                     else:
                         expanded.append(vi)
             else:

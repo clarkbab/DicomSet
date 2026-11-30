@@ -86,8 +86,8 @@ class Logger:
         else:
             self.info(fn_str)
 
-    def warn(self, *args, **kwargs):
-        return self.__logger.warn(*args, **kwargs)
+    def warning(self, *args, **kwargs):
+        return self.__logger.warning(*args, **kwargs)
 
 logger = Logger()
 

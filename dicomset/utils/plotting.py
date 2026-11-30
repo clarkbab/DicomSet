@@ -1714,7 +1714,7 @@ def plot_volume(
 
     # If the affine has a rotation, we'll need to resample the image to display.
     if affine is not None and __affine_has_rotation(affine):
-        logger.warn("Resampling images for display due to affine with rotational component.")
+        logger.warning("Resampling images for display due to affine with rotational component.")
         # 'theta=0' - the rotation is already present in 'affine', we just need to resample
         # onto an axis-aligned grid for display.
         data, out_affine = rotate_image(data, 0, affine=affine)
@@ -2229,7 +2229,7 @@ def __resolve_labels(
         labels = labels[np.newaxis]
     if labels.dtype != bool:
         if labels.min() < 0 or labels.max() > 1:
-            logger.warn(f"Labels values are outside the range [0, 1]. Got min={labels.min():.3f}, max={labels.max():.3f}. Performing minmax norm.")
+            logger.warning(f"Labels values are outside the range [0, 1]. Got min={labels.min():.3f}, max={labels.max():.3f}. Performing minmax norm.")
             labels_min, labels_max = labels.min(), labels.max()
             if labels_max > labels_min:
                 labels = (labels - labels_min) / (labels_max - labels_min)
@@ -2434,7 +2434,7 @@ def __resolve_points(
         batch_names_list.append(list(per_point_names))
 
     if not batches:
-        logger.warn("Points array is empty. No points will be plotted.")
+        logger.warning("Points array is empty. No points will be plotted.")
         return None, None
 
     return batches, batch_names_list

@@ -120,7 +120,7 @@ def build_index(
         for i, row in index.iterrows():
             filepath = os.path.join(dataset_path, 'data', 'patients', row['filepath'])
             if not os.path.exists(filepath):
-                logger.warn(f"Removing index entry for '{filepath}' as it no longer exists.")
+                logger.warning(f"Removing index entry for '{filepath}' as it no longer exists.")
                 index.drop(i, inplace=True)
 
     # Create or load index errors.

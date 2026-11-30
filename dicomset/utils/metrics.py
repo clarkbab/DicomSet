@@ -204,7 +204,7 @@ def compute_channel_or_spatial_metrics(
     elif data[0].ndim == 3:  # 2D batch or 3D image.
         # Could be 3D label or batch of 2D labels - assume 3D. 
         if dim is None or dim == 3: # 3D image.
-            logger.warn(f"Metric function '{spatial_metric_fn.__name__}' received 3D arrays with no specified 'dim'. Assuming 3D labels. If these are batches of 2D labels, specify 'dim=2' to compute metric per image in batch.") 
+            logger.warning(f"Metric function '{spatial_metric_fn.__name__}' received 3D arrays with no specified 'dim'. Assuming 3D labels. If these are batches of 2D labels, specify 'dim=2' to compute metric per image in batch.")
             return spatial_metric_fn(*data, *args, **kwargs)
         elif dim == 2:                       # Batch of 2D images.
             # Split data into lists.

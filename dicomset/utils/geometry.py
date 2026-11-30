@@ -216,7 +216,7 @@ def compute_channel_or_spatial_geometry(
     elif data.ndim == 3:  # 2D batch or 3D image.
         if dim is None or dim == 3:  # 3D image.
             if dim is None:
-                logger.warn(f"Geometry function '{geometry_fn.__name__}' received 3D array with no specified 'dim'. Assuming 3D image. If these are batches of 2D images, specify 'dim=2' to compute per image in batch.")
+                logger.warning(f"Geometry function '{geometry_fn.__name__}' received 3D array with no specified 'dim'. Assuming 3D image. If these are batches of 2D images, specify 'dim=2' to compute per image in batch.")
             return geometry_fn(data, *args, **kwargs)
         elif dim == 2:    # Batch of 2D images.
             if combine_channels:
@@ -226,7 +226,7 @@ def compute_channel_or_spatial_geometry(
     elif data.ndim == 4:  # 2D batch/channel or 3D batch.
         if dim is None or dim == 3:  # 3D batch.
             if dim is None:
-                logger.warn(f"Geometry function '{geometry_fn.__name__}' received 4D array with no specified 'dim'. Assuming batch of 3D images. If these are batch/channels of 2D images, specify 'dim=2' to compute per image in batch.")
+                logger.warning(f"Geometry function '{geometry_fn.__name__}' received 4D array with no specified 'dim'. Assuming batch of 3D images. If these are batch/channels of 2D images, specify 'dim=2' to compute per image in batch.")
             if combine_channels:
                 return geometry_fn(data, *args, **kwargs)
             else:

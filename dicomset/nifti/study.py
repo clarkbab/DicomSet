@@ -41,7 +41,7 @@ class NiftiStudy(IndexMixin, Study):
         ) -> NiftiSeries | None:
         serieses = self.list_series(modality)
         if len(serieses) > 1:
-            logger.warn(f"More than one '{modality}' series found for '{self}', defaulting to latest.")
+            logger.warning(f"More than one '{modality}' series found for '{self}', defaulting to latest.")
         return self.series(serieses[-1], modality) if len(serieses) > 0 else None
 
     @property

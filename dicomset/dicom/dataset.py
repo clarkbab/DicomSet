@@ -80,7 +80,7 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
                 df = df[df['region'].isin(region_ids)]
                 ids = list(sorted(df['patient-id'].unique()))
             else:
-                logger.warn(f"No patient regions report for dataset '{self}'. Would speed up queries filtered by 'region'.")
+                logger.warning(f"No patient regions report for dataset '{self}'. Would speed up queries filtered by 'region'.")
         else:
             # Load patient IDs from index.
             ids = list(sorted(self.__index['patient-id'].unique()))
@@ -155,7 +155,7 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
                 ids = list(sorted(df['region'].unique()))
                 return ids
             else:
-                logger.warn(f"No regions report for dataset '{self}'. Would speed up 'list_regions' query.")
+                logger.warning(f"No regions report for dataset '{self}'. Would speed up 'list_regions' query.")
 
         # Get patient regions.
         # Trawl the depths for region IDs.

@@ -220,7 +220,7 @@ def __spatial_one_hot_decode(
     overlap_data = data.sum(dim=0) > 1
     if overlap_data.any():
         channels = data[:, overlap_data].any(dim=1).nonzero().flatten().tolist()
-        logger.warn(f"Labels overlap at {int(overlap_data.sum())} voxels (channels {channels}). Resolving using 'overlap={overlap}'.")
+        logger.warning(f"Labels overlap at {int(overlap_data.sum())} voxels (channels {channels}). Resolving using 'overlap={overlap}'.")
 
     # Write in reverse so that the most preferred channel is written last.
     label = torch.zeros(data.shape[1:], dtype=torch.int16)
@@ -538,7 +538,7 @@ def compute_channel_or_spatial_transforms(
         return transform_fn(data, *args, **kwargs) 
     elif data.ndim == 3:  # 2D batch or 3D image.
         if dim is None:
-            logger.warn(f"Transform function '{transform_fn.__name__}' received 3D array with no specified 'dim'. Assuming 3D labels. If these are batches of 2D labels, specify 'dim=2' to compute transform per image in batch.") 
+            logger.warning(f"Transform function '{transform_fn.__name__}' received 3D array with no specified 'dim'. Assuming 3D labels. If these are batches of 2D labels, specify 'dim=2' to compute transform per image in batch.")
         if dim is None or dim == 3: # Single 3D image.
             return transform_fn(data, *args, **kwargs)
         elif dim == 2:                       # Batch of 2D images.
@@ -554,7 +554,7 @@ def compute_channel_or_spatial_transforms(
         if dim is None or dim == 3:
             # Assume that a dim=3, 4D array is (C, X, Y, Z).
             if dim is None:
-                logger.warn(f"Transform function '{transform_fn.__name__}' received 4D array with no specified 'dim'. Assuming batch of 3D labels. If these are batch/channels of 2D labels, specify 'dim=2' to compute transform per image in batch.")
+                logger.warning(f"Transform function '{transform_fn.__name__}' received 4D array with no specified 'dim'. Assuming batch of 3D labels. If these are batch/channels of 2D labels, specify 'dim=2' to compute transform per image in batch.")
             if combine_channels:
                 return transform_fn(data, *args, **kwargs)
             else:
