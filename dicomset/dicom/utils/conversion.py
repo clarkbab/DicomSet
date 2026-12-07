@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 # Note that rerunning "convert_to_nifti" is flimsy as it depends heavily
 # on the ordering of everything (patients, studies, series) for the anonymisation.
 # For example if we have patients [1, 2, 4, 5], run conversion, and then
-# add patient 3 and run conversion again - patient_2 will now rever to dicom 
+# add patient 3 and run conversion again - patient_2 will now revert to dicom 
 # patient 3 instead of 4. Currently, when dicom ordering is changed we really
 # need recreate/recreate_patients=True.
 # 
@@ -87,6 +87,7 @@ def convert_to_nifti(
     group_ids: GroupID | List[GroupID] | Literal['all'] = 'all',
     landmark_ids: LandmarkID | List[LandmarkID] | Literal['all'] = 'all',
     patient_ids: PatientID | List[PatientID] | Literal['all'] = 'all',
+    rebuild_index: bool = False,
     # These flags remove data before conversion. Maybe there was a bunch of
     # dose series that got out of sync and we only want to remove them.
     recreate: bool = False,
@@ -114,6 +115,8 @@ def convert_to_nifti(
 
     # Load all patients.
     dicom_set = DicomDataset(dataset)
+    if rebuild_index:
+        dicom_set.build_index()
     okwargs = dict(group_ids=group_ids, patient_ids=patient_ids)
     if filter_pats_by_landmarks and landmark_ids is not None: 
         okwargs['landmark_ids'] = landmark_ids
