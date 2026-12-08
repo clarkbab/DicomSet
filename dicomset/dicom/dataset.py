@@ -14,7 +14,7 @@ from ..utils.args import alias_kwargs, arg_to_list, regions_to_list, resolve_id
 from ..utils.io import load_csv, load_yaml
 from ..utils.logging import logger
 from ..utils.python import ensure_loaded
-from .index import DICOM_ERROR_INDEX_COLS, DICOM_INDEX_COLS, build_index as build_index_base, index_exists
+from .index import DICOM_ERROR_INDEX_COLS, DICOM_INDEX_COLS, build_index as build_index_base, has_index
 from .patient import DicomPatient
 
 class DicomDataset(Dataset, IndexWithErrorsMixin):
@@ -180,7 +180,7 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
 
     def __load_index(self) -> None:
         # Trigger index build if necessary.
-        if not index_exists(self.__id):
+        if not has_index(self.__id):
             build_index_base(self.__id) 
 
         # Load index.

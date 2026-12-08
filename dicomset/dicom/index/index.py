@@ -5,13 +5,14 @@ import pandas as pd
 from pathlib import Path
 import pydicom as dcm
 from re import match
-from time import time
+from time import sleep, time
 from tqdm import tqdm
-from typing import Any, Dict, get_args
+from typing import Any, Callable, Dict, TypeVar, get_args
 
 from ... import config
 from ...dataset import CT_FROM_REGEXP
 from ...typing import DatasetID, DicomModality
+from ...utils.args import alias_kwargs
 from ...utils.dicom import load_dicom
 from ...utils.io import assert_writeable, load_csv, load_yaml, save_csv, save_yaml
 from ...utils.logging import logger
@@ -39,11 +40,39 @@ DICOM_INDEX_COLS = {
 }
 DICOM_ERROR_INDEX_COLS = DICOM_INDEX_COLS.copy()
 DICOM_ERROR_INDEX_COLS['error'] = str
- 
+
+T = TypeVar('T')
+
+def retry_with_backoff(
+    f: Callable[[], T],
+    n_retries: int,
+    base_delay: float = 1.0,
+    max_delay: float = 60.0,
+    ) -> T:
+    attempt = 0
+    while True:
+        try:
+            return f()
+        except OSError as e:
+            if attempt >= n_retries:
+                raise
+            delay = min(base_delay * 2 ** attempt, max_delay)
+            logger.warning(f"Attempt {attempt + 1} failed for '{e.filename}' ({e}), retrying in {delay:.1f}s.")
+            sleep(delay)
+            attempt += 1
+
+@alias_kwargs(
+    (('d'), 'dataset'),
+    (('fdr'), 'force_dicom_read'),
+    (('nc'), 'n_crawl'),
+    (('r'), 'recreate'),
+    (('sc'), 'skip_crawl'),
+)
 def build_index(
     dataset: DatasetID,
     force_dicom_read: bool = False,
     n_crawl: int | None = None,  # For testing purposes.
+    n_retries: int = 5,
     recreate: bool = False,     # Just in case the index reaches a bad state.
     skip_crawl: bool = False,
     ) -> None:
@@ -142,112 +171,122 @@ def build_index(
         if not os.path.exists(data_path):
             raise ValueError(f"No 'data/patients' folder found for dataset '{dataset}'.")
 
-        n_files = 0
-        for root, _, files in tqdm(os.walk(data_path)):
-            if n_crawl is not None and n_files >= n_crawl:
-                logger.info(f"Reached limit of {n_crawl} files, stopping crawl.")
-                break
+        # Count total files for better progress bar.
+        total_files = sum(len(files) for _, _, files in os.walk(data_path))
+        if n_crawl is not None:
+            total_files = min(total_files, n_crawl)
 
-            for f in files:
+        n_files = 0
+        with tqdm(total=total_files, desc='Crawling files', unit='file') as pbar:
+            for root, _, files in os.walk(data_path): 
                 if n_crawl is not None and n_files >= n_crawl:
+                    logger.info(f"Reached limit of {n_crawl} files, stopping crawl.")
                     break
 
-                # Skip if file already added during previous indexing run.
-                filepath = os.path.join(root, f)
-                rel_filepath = filepath.replace(data_path, '').lstrip(os.sep)
-                rel_filepath = rel_filepath.replace('\\', '/')  # In case running on Windows filesystem.
-                # Don't exclude 'error-index' files here, we need to check if these
-                # files have become valid due to the inclusion of other series, or policy changes.
-                file_row = index[index['filepath'] == rel_filepath]
-                if not file_row.empty:
-                    mod_time = os.stat(filepath).st_mtime
-                    if file_row.iloc[0]['mod-time'] == mod_time:
-                        continue
-                    index.drop(file_row.index, inplace=True)
+                for f in files:
+                    if n_crawl is not None and n_files >= n_crawl:
+                        break
+                    pbar.update(1)
 
-                # Check if valid dicom file.
-                try:
-                    dicom = load_dicom(filepath, force=force_dicom_read, stop_before_pixels=True)
-                except dcm.errors.InvalidDicomError:
-                    continue
+                    # Skip if file already added during previous indexing run.
+                    filepath = os.path.join(root, f)
+                    rel_filepath = filepath.replace(data_path, '').lstrip(os.sep)
+                    rel_filepath = rel_filepath.replace('\\', '/')  # In case running on Windows filesystem.
+                    # Don't exclude 'error-index' files here, we need to check if these
+                    # files have become valid due to the inclusion of other series, or policy changes.
+                    file_row = index[index['filepath'] == rel_filepath]
+                    if not file_row.empty:
+                        mod_time = os.stat(filepath).st_mtime
+                        if file_row.iloc[0]['mod-time'] == mod_time:
+                            continue
+                        index.drop(file_row.index, inplace=True)
 
-                # Get modality.
-                modality = dicom.Modality.lower()
-                if not modality in modalities:
-                    continue
-
-                # Get patient ID.
-                pat_id = dicom.PatientID
-
-                # Get study info.
-                study = dicom.StudyInstanceUID
-                if study in policy['study']['map-ids']:
-                    study = policy['study']['map-ids'][study]
-                    logger.info(f"Mapped study ID '{dicom.StudyInstanceUID}' to '{study}'.")
-                study_date = dicom.StudyDate
-                study_time = dicom.StudyTime
-
-                # Get series info.
-                series = dicom.SeriesInstanceUID
-                series_date = dicom.SeriesDate if hasattr(dicom, 'SeriesDate') else ''
-                series_time = dicom.SeriesTime if hasattr(dicom, 'SeriesTime') else ''
-
-                # Get SOP UID.
-                sop_id = dicom.SOPInstanceUID
-
-                # Get dicom tags required for other purposes, e.g. linking RTSTRUCTs
-                # to CT series.
-                if modality == 'ct' or modality == 'mr':
-                    if not hasattr(dicom, 'ImageOrientationPatient'):
-                        logger.error(f"No 'ImageOrientationPatient' found for {modality} dicom '{filepath}'.")
+                    # Check if valid dicom file.
+                    try:
+                        dicom = retry_with_backoff(
+                            lambda: load_dicom(filepath, force=force_dicom_read, stop_before_pixels=True),
+                            n_retries=n_retries,
+                        )
+                    except dcm.errors.InvalidDicomError:
                         continue
 
-                    dicom_tags = {
-                        'ImageOrientationPatient': dicom.ImageOrientationPatient,
-                        'ImagePositionPatient': dicom.ImagePositionPatient,
-                        'InstanceNumber': dicom.InstanceNumber,
-                        'PixelSpacing': dicom.PixelSpacing
-                    }
-                elif modality == 'rtdose':
-                    # This key is conditionally required.
-                    if hasattr(dicom, 'ReferencedRTPlanSequence') and len(dicom.ReferencedRTPlanSequence) > 0:
+                    # Get modality.
+                    modality = dicom.Modality.lower()
+                    if not modality in modalities:
+                        continue
+
+                    # Get patient ID.
+                    pat_id = dicom.PatientID
+
+                    # Get study info.
+                    study = dicom.StudyInstanceUID
+                    if study in policy['study']['map-ids']:
+                        study = policy['study']['map-ids'][study]
+                        logger.info(f"Mapped study ID '{dicom.StudyInstanceUID}' to '{study}'.")
+                    study_date = dicom.StudyDate
+                    study_time = dicom.StudyTime
+
+                    # Get series info.
+                    series = dicom.SeriesInstanceUID
+                    series_date = dicom.SeriesDate if hasattr(dicom, 'SeriesDate') else ''
+                    series_time = dicom.SeriesTime if hasattr(dicom, 'SeriesTime') else ''
+
+                    # Get SOP UID.
+                    sop_id = dicom.SOPInstanceUID
+
+                    # Get dicom tags required for other purposes, e.g. linking RTSTRUCTs
+                    # to CT series.
+                    if modality == 'ct' or modality == 'mr':
+                        if not hasattr(dicom, 'ImageOrientationPatient'):
+                            logger.error(f"No 'ImageOrientationPatient' found for {modality} dicom '{filepath}'.")
+                            continue
+
                         dicom_tags = {
-                            DICOM_RTDOSE_REF_RTPLAN_KEY: dicom.ReferencedRTPlanSequence[0].ReferencedSOPInstanceUID
+                            'ImageOrientationPatient': dicom.ImageOrientationPatient,
+                            'ImagePositionPatient': dicom.ImagePositionPatient,
+                            'InstanceNumber': dicom.InstanceNumber,
+                            'PixelSpacing': dicom.PixelSpacing
                         }
-                    else:
-                        dicom_tags = {}
-                elif modality == 'rtplan':
-                    dicom_tags = {
-                        DICOM_RTPLAN_REF_RTSTRUCT_KEY: dicom.ReferencedStructureSetSequence[0].ReferencedSOPInstanceUID
+                    elif modality == 'rtdose':
+                        # This key is conditionally required.
+                        if hasattr(dicom, 'ReferencedRTPlanSequence') and len(dicom.ReferencedRTPlanSequence) > 0:
+                            dicom_tags = {
+                                DICOM_RTDOSE_REF_RTPLAN_KEY: dicom.ReferencedRTPlanSequence[0].ReferencedSOPInstanceUID
+                            }
+                        else:
+                            dicom_tags = {}
+                    elif modality == 'rtplan':
+                        dicom_tags = {
+                            DICOM_RTPLAN_REF_RTSTRUCT_KEY: dicom.ReferencedStructureSetSequence[0].ReferencedSOPInstanceUID
+                        }
+                    elif modality == 'rtstruct':
+                        dicom_tags = {
+                            DICOM_RTSTRUCT_REF_CT_KEY: dicom.ReferencedFrameOfReferenceSequence[0].RTReferencedStudySequence[0].RTReferencedSeriesSequence[0].SeriesInstanceUID
+                        }
+
+                    # Get file modified time.
+                    mod_time = os.stat(filepath).st_mtime
+
+                    # Add index entry.
+                    data = {
+                        'dataset': dataset,
+                        'patient-id': pat_id,
+                        'study-id': study,
+                        'study-date': study_date,
+                        'study-time': study_time,
+                        'series-id': series,
+                        'series-date': series_date,
+                        'series-time': series_time,
+                        'modality': modality,
+                        'sop-id': sop_id,
+                        'dicom-tags': dicom_tags,
+                        'filepath': rel_filepath,
+                        'mod-time': mod_time,
                     }
-                elif modality == 'rtstruct':
-                    dicom_tags = {
-                        DICOM_RTSTRUCT_REF_CT_KEY: dicom.ReferencedFrameOfReferenceSequence[0].RTReferencedStudySequence[0].RTReferencedSeriesSequence[0].SeriesInstanceUID
-                    }
+                    index = append_row(index, data)
 
-                # Get file modified time.
-                mod_time = os.stat(filepath).st_mtime
-
-                # Add index entry.
-                data = {
-                    'dataset': dataset,
-                    'patient-id': pat_id,
-                    'study-id': study,
-                    'study-date': study_date,
-                    'study-time': study_time,
-                    'series-id': series,
-                    'series-date': series_date,
-                    'series-time': series_time,
-                    'modality': modality,
-                    'sop-id': sop_id,
-                    'dicom-tags': dicom_tags,
-                    'filepath': rel_filepath,
-                    'mod-time': mod_time,
-                }
-                index = append_row(index, data)
-
-                # Increment crawled files counter.
-                n_files += 1
+                    # Increment crawled files counter.
+                    n_files += 1
     
         # Save temporary index - before policy is applied.
         # Allows us to skip folder crawl step when iterating on policies.
@@ -454,7 +493,7 @@ def build_index(
     filepath = os.path.join(dataset_path, f'__INDEXING_COMPLETE_{mins}_MINS__')
     Path(filepath).touch()
 
-def index_exists(dataset: DatasetID) -> bool:
+def has_index(dataset: DatasetID) -> bool:
     dataset_path = os.path.join(config.dirs.datasets, 'dicom', dataset) 
     files = os.listdir(dataset_path)
     for f in files:
