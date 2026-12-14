@@ -56,8 +56,8 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
         (('r', 'region', 'regions', 'region_id'), 'region_ids'),
     )
     @ensure_loaded(
-        ('__index', '__load_index'),
-        ('__groups', '__load_groups'),
+        ('__index', 'load_index'),
+        ('__groups', 'load_groups'),
     )
     def list_patients(
         self,
@@ -168,12 +168,12 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
 
         return ids
 
-    def __load_groups(self) -> None:
+    def load_groups(self) -> None:
         # Load groups.
         filepath = os.path.join(self.__dirpath, 'groups.csv')
         self.__groups = load_csv(filepath) if os.path.exists(filepath) else None
 
-    def __load_index(self) -> None:
+    def load_index(self) -> None:
         # Trigger index build if necessary.
         if not has_index(self.__id):
             build_index_base(self.__id) 
@@ -198,12 +198,12 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
         filepath = os.path.join(self.__dirpath, 'index-policy.yaml')
         self.__index_policy = load_yaml(filepath)
 
-    def __load_struct_map(self) -> None:
+    def load_struct_map(self) -> None:
         self.__struct_map = StructMap.load(self.__dirpath)
 
     @ensure_loaded(
-        ('__index', '__load_index'),
-        ('__struct_map', '__load_struct_map'),
+        ('__index', 'load_index'),
+        ('__struct_map', 'load_struct_map'),
     )
     def patient(
         self,
@@ -223,6 +223,6 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
         return super().__str__(self.__class__.__name__)
 
     @property
-    @ensure_loaded('__struct_map', '__load_struct_map')
+    @ensure_loaded('__struct_map', 'load_struct_map')
     def struct_map(self) -> StructMap | None:
         return self.__struct_map
