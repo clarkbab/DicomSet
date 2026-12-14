@@ -55,6 +55,7 @@ class NiftiLandmarksSeries(NiftiSeries):
         sample_ct: bool = False,
         sample_dose: bool = False,
         use_world_coords: bool = True,
+        use_mapping: bool = True,
         **kwargs,
         ) -> Landmarks3D:
 
@@ -70,8 +71,18 @@ class NiftiLandmarksSeries(NiftiSeries):
         landmarks_data = landmarks_data.sort_values('landmark-id')
 
         # Filter by landmark ID.
-        if landmark_ids != 'all':
-            landmark_ids = self.list_landmarks(landmark_ids=landmark_ids)
+        if self.__struct_map is not None and use_mapping:
+            disk_ids = list(sorted(landmarks_data['landmark-id'].unique()))
+            landmark_ids = self.list_landmarks(landmark_ids=landmark_ids, use_mapping=True)
+            mapped = []
+            for l in landmark_ids:
+                ids = self.__struct_map.map_api_to_disk(l, disk_ids=disk_ids)
+                rows = landmarks_data[landmarks_data['landmark-id'].isin(ids)].copy()
+                rows['landmark-id'] = l
+                mapped.append(rows)
+            landmarks_data = pd.concat(mapped, ignore_index=True) if mapped else landmarks_data.iloc[0:0].copy()
+        elif landmark_ids != 'all':
+            landmark_ids = self.list_landmarks(landmark_ids=landmark_ids, use_mapping=False)
             landmarks_data = landmarks_data[landmarks_data['landmark-id'].isin(landmark_ids)]
 
         # Filter by number of rows.
@@ -155,8 +166,7 @@ class NiftiLandmarksSeries(NiftiSeries):
         if landmark_ids == 'all':
             if use_mapping:
                 # Map back to the API landmark names.
-                api_landmarks = [self.__struct_map.map_disk_to_api(r) for r in true_disk_landmarks]
-                api_landmarks = [l for ls in api_landmarks for l in (ls if isinstance(ls, list) else [ls])]
+                api_landmarks = self.__struct_map.map_disk_to_api(true_disk_landmarks)
             else:
                 api_landmarks = true_disk_landmarks
         else:

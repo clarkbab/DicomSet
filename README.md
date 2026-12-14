@@ -1,5 +1,29 @@
 # DicomSet
 
+For NIfTI region and landmark series, the reference CT is the CT with the
+same series ID when available. Otherwise, DicomSet uses the existing default
+CT selection; if there are multiple CT series, that fallback logs a warning.
+Reference dose selection is unchanged.
+
+For DICOM CT series, the `ct.inconsistent-z-spacing.allow` index policy also
+controls loading. When enabled, slices are snapped to the nearest position on
+a regular grid spanning the minimum and maximum slice positions, using the most
+frequent positive slice spacing. Empty grid positions are filled with -1024 HU.
+If slices overlap, only the slice closest to the grid position is retained
+(ties retain the lower-z slice). Warnings report displacement and discarded
+slices. This is a lossy approximation, not interpolation: resulting slice
+positions can differ from the original DICOM positions. When disabled, off-grid
+or overlapping slices are rejected.
+
+DICOM indexing accepts a custom policy file named `custom-policy.yaml`,
+`custom_policy.yml`, or `custompolicy.yaml` (case-insensitive). The custom
+policy is merged with the defaults when the index policy is created or recreated.
+
+Signal transforms accept pandas Series and DataFrames as well as arrays. Pandas
+inputs are converted to NumPy and return arrays without index or column metadata.
+For a DataFrame representing multiple signals, each row is a channel; specify
+`dim=1`. Tensor inputs retain tensor outputs.
+
 # Tenets
 
 ## Referencing objects by ID.

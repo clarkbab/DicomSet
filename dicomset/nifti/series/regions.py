@@ -7,7 +7,7 @@ from typing import List, Literal, Tuple, TYPE_CHECKING
 
 from ...dicom import DicomDataset
 from ...struct_map import StructMap
-from ...typing import BatchLabelImage3D, FilePath, RegionID, SeriesID
+from ...typing import AffineMatrix3D, BatchLabelImage3D, FilePath, RegionID, SeriesID
 from ...utils.args import alias_kwargs, arg_to_list, regions_to_list
 from ...utils.io import load_nifti, load_nrrd
 from .. import config
@@ -18,7 +18,6 @@ if TYPE_CHECKING:
     from ..dataset import NiftiDataset
     from ..patient import NiftiPatient
     from ..study import NiftiStudy
-    from .images import NiftiCtSeries
 
 # Behaves differently to other 'NiftiImageSeries' because 'data' can return
 # a variable batch size of regions and return region names alongside the data.
@@ -30,7 +29,6 @@ class NiftiRegionsSeries(NiftiImageSeries):
         study: NiftiStudy,
         id: SeriesID,
         index: pd.DataFrame | None = None,
-        ref_ct: NiftiCtSeries | None = None,
         struct_map: StructMap | None = None,
         ) -> None:
         super().__init__('regions', dataset, patient, study, id, index=index)
@@ -38,7 +36,7 @@ class NiftiRegionsSeries(NiftiImageSeries):
         if not os.path.exists(dirpath):
             raise ValueError(f"No regions series '{self.__id}' found for study '{self.__study.id}'. Dirpath: {dirpath}")
         self.__dirpath = dirpath
-        self.__ref_ct = ref_ct
+        self.__affine: AffineMatrix3D | None = None
         self.__struct_map = struct_map
 
     @alias_kwargs(
@@ -93,9 +91,11 @@ class NiftiRegionsSeries(NiftiImageSeries):
                     if os.path.exists(filepath):
                         matched = True
                         if e in ('.nii', '.nii.gz'):
-                            d, _ = load_nifti(filepath)
+                            d, affine = load_nifti(filepath)
                         else:
-                            d, _ = load_nrrd(filepath)
+                            d, affine = load_nrrd(filepath)
+                        if self.__affine is None:
+                            self.__affine = affine
                         # Check this because labels could be written by saving predictions
                         # as labels can could have wrong dimensions.
                         assert len(d.shape) == 3, f"Expected 3D region data but got {d.shape} at filepath: {filepath}"
@@ -138,12 +138,12 @@ class NiftiRegionsSeries(NiftiImageSeries):
         region_ids: RegionID | List[RegionID] | Literal['all'] = 'all',
         regions_ignore_missing: bool = True,
         ) -> List[FilePath]:
-        region_ids = regions_to_list(region_ids, literals={ 'all': self.list_regions }, struct_map=self.__struct_map)
-        if not regions_ignore_missing and not self.has_region(region_ids):
+        region_ids = regions_to_list(region_ids, disk_region_ids=self.__list_disk_regions(), literals={ 'all': self.list_regions }, struct_map=self.__struct_map)
+        if not regions_ignore_missing and not self.has_regions(region_ids):
             raise ValueError(f'Regions {region_ids} not found in series {self.id}.')
-        region_ids = [r for r in region_ids if self.has_region(r)]  # Filter out missing regions.
+        region_ids = [r for r in region_ids if self.has_regions(r)]  # Filter out missing regions.
         # Region mapping is many-to-one, so we could get multiple files on disk for the same mapped region.
-        disk_ids = self.__struct_map.inv_map_region(region_ids, disk_regions=self.list_regions(use_mapping=False)) if self.__struct_map is not None else region_ids
+        disk_ids = self.__struct_map.map_api_to_disk(region_ids, disk_ids=self.list_regions(use_mapping=False)) if self.__struct_map is not None else region_ids
         disk_ids = arg_to_list(disk_ids, str)
         # Check all possible file extensions.
         filepaths = [os.path.join(self.__dirpath, f'{i}{e}') for i in disk_ids for e in IMAGE_EXTENSIONS if os.path.exists(os.path.join(self.__dirpath, f'{i}{e}'))]
@@ -187,8 +187,7 @@ class NiftiRegionsSeries(NiftiImageSeries):
         if region_ids == 'all':
             if use_mapping:
                 # Map back to the API region names.
-                api_regions = [self.__struct_map.map_disk_to_api(r) for r in true_disk_regions]
-                api_regions = [r for rs in api_regions for r in (rs if isinstance(rs, list) else [rs])]
+                api_regions = self.__struct_map.map_disk_to_api(true_disk_regions)
             else:
                 api_regions = true_disk_regions
             api_regions = list(dict.fromkeys(api_regions))    # Remove duplicates without sorting.
@@ -210,8 +209,25 @@ class NiftiRegionsSeries(NiftiImageSeries):
         return api_regions
 
     @property
-    def ref_ct(self) -> NiftiCtSeries | None:
-        return self.__ref_ct
+    def affine(self) -> AffineMatrix3D:
+        if self.__affine is None:
+            filepath = next(
+                (
+                    os.path.join(self.__dirpath, f'{region}{extension}')
+                    for region in self.__list_disk_regions()
+                    for extension in IMAGE_EXTENSIONS
+                    if os.path.exists(os.path.join(self.__dirpath, f'{region}{extension}'))
+                ),
+                None,
+            )
+            if filepath is None:
+                raise ValueError(f"No region data found in series '{self.id}'.")
+            if filepath.endswith(('.nii', '.nii.gz')):
+                _, affine = load_nifti(filepath)
+            else:
+                _, affine = load_nrrd(filepath)
+            self.__affine = affine
+        return self.__affine
 
     def __str__(self) -> str:
         return super().__str__(self.__class__.__name__)

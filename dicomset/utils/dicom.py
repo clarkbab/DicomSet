@@ -124,7 +124,7 @@ def from_ct_dicom(
     progress_callback: Callable[[int, int], None] | None = None,
     return_ct: bool = False,
     tol: float = DEFAULT_TOL_MM,
-    ) -> Image2D | Tuple[Image2D, dcm.dataset.FileDataset] | Tuple[Image3D, AffineMatrix3D] | Tuple[Image3D, AffineMatrix3D, List[dcm.dataset.FileDataset]]:
+    ) -> Image2D | Tuple[Image2D, dcm.dataset.FileDataset] | Tuple[Image3D, AffineMatrix3D] | Tuple[Image3D, AffineMatrix3D, List[dcm.dataset.FileDataset | None]]:
     # Load from filepath/dirpath if present.
     cts_tmp = cts   # Keep for raised error.
     if isinstance(cts, str):
@@ -188,7 +188,10 @@ def from_ct_dicom(
         z_diffs = np.diff(z_pos)
         z_diffs_rounded = round(z_diffs, tol=tol)
         z_freqs = Counter(z_diffs_rounded.tolist())
-        z_diff_mode = z_freqs.most_common(1)[0][0]
+        spacing_freqs = z_freqs if check_z_spacing else Counter({d: n for d, n in z_freqs.items() if d > tol})
+        if not spacing_freqs:
+            raise ValueError(f"Couldn't infer a positive CT z spacing. Spacing frequencies: {dict(z_freqs)}.")
+        z_diff_mode = spacing_freqs.most_common(1)[0][0]
         # Average the raw diffs so that rounding error doesn't accumulate over the volume.
         z_diff = float(z_diffs[z_diffs_rounded == z_diff_mode].mean())
         if z_diff <= tol:
@@ -210,10 +213,40 @@ def from_ct_dicom(
         duplicates = np.unique(z_idxs[np.diff(z_idxs, prepend=-1) == 0])
         if len(duplicates) > 0:
             raise ValueError(f"Multiple CT slices map to the same z position(s) {(z_pos[0] + duplicates * z_diff).tolist()} on the grid inferred from z spacing {z_diff}.")
-    n_slices = int(z_idxs[-1]) + 1
-    missing_idxs = sorted(set(range(n_slices)) - set(z_idxs.tolist()))
+    if check_z_spacing:
+        n_slices = int(z_idxs[-1]) + 1
+    else:
+        # Ignore floating-point noise at a grid point without masking real offsets.
+        n_intervals = int(np.floor(z_idxs_float[-1]))
+        last_grid_z = z_pos[0] + n_intervals * z_diff
+        precision = 8 * np.finfo(float).eps * max(abs(z_pos[0]), abs(z_pos[-1]), abs(z_diff), 1)
+        if z_pos[-1] - last_grid_z > precision:
+            n_intervals += 1
+        n_slices = n_intervals + 1
+        off_grid = np.abs(z_idxs_float - z_idxs) * z_diff > tol
+        if off_grid.any():
+            logger.warning(f"Snapping {int(off_grid.sum())} CT slice(s) to the nearest z grid position; maximum displacement is {float(np.max(np.abs(z_idxs_float - z_idxs)) * z_diff)} mm.")
+
+    slice_cts = [None] * n_slices
+    slice_positions = [None] * n_slices
+    for i, z, c in zip(z_idxs, z_pos, cts):
+        previous_z = slice_positions[i]
+        if previous_z is not None:
+            grid_z = z_pos[0] + i * z_diff
+            precision = 8 * np.finfo(float).eps * max(abs(z), abs(previous_z), abs(grid_z), 1)
+            if abs(z - grid_z) + precision < abs(previous_z - grid_z):
+                discarded_z, kept_z = previous_z, z
+            else:
+                discarded_z, kept_z = z, previous_z
+            logger.warning(f"CT slices overlap at grid z={grid_z}: discarding slice at z={discarded_z}, keeping slice at z={kept_z}.")
+            if kept_z == previous_z:
+                continue
+        slice_cts[i] = c
+        slice_positions[i] = z
+
+    missing_idxs = [i for i, c in enumerate(slice_cts) if c is None]
     if len(missing_idxs) > 0:
-        logger.warning(f"CT series is missing {len(missing_idxs)} slice(s) at z positions {[float(z_pos[0] + i * z_diff) for i in missing_idxs]}. Filling with value {fill}.")
+        logger.warning(f"CT grid has {len(missing_idxs)} position(s) without a slice at z positions {[float(z_pos[0] + i * z_diff) for i in missing_idxs]}. Filling with value {fill}.")
 
     # Calculate origin.
     # Indexing checked that all 'ImagePositionPatient' keys were the same for the series.
@@ -237,15 +270,15 @@ def from_ct_dicom(
 
     # Create CT data - slices are placed by z-position, missing slices are filled.
     data = np.full(size, fill, dtype=float)
-    slice_cts = [None] * n_slices
-    for i, c in zip(z_idxs, cts):
+    for i, c in enumerate(slice_cts):
+        if c is None:
+            continue
         # Convert values to HU.
         slice_data = np.transpose(c.pixel_array)      # 'pixel_array' contains row-first image data.
         slice_data = c.RescaleSlope * slice_data + c.RescaleIntercept
 
         # Add slice data.
         data[:, :, i] = slice_data
-        slice_cts[i] = c
 
     affine = create_affine(spacing, origin)
 

@@ -75,19 +75,14 @@ class NiftiPatient(IndexMixin, Patient):
         if study_ids != 'all':
             study_ids = arg_to_list(study_ids, str)
             all_ids = ids.copy()
-            ids = []
-            for i, id in enumerate(all_ids):
-                # Check if any of the passed 'studys' references this ID.
-                for j, sid in enumerate(study_ids):
-                    if sid.startswith('i:'):
-                        # Check if idx refer
-                        idx = int(sid.split(':')[1])
-                        if i == idx or (idx < 0 and i == len(all_ids) + idx):   # Allow negative indexing.
-                            ids.append(id)
-                            break
-                    elif id == sid:
-                        ids.append(id)
-                        break
+            resolved_ids = []
+            for sid in study_ids:
+                resolved_id = resolve_id(sid, all_ids, allow_range=True)
+                if isinstance(resolved_id, list):
+                    resolved_ids.extend(resolved_id)
+                elif resolved_id in all_ids:
+                    resolved_ids.append(resolved_id)
+            ids = [id for id in all_ids if id in resolved_ids]
 
         return ids
 
@@ -99,7 +94,7 @@ class NiftiPatient(IndexMixin, Patient):
         id: StudyID | int,
         **kwargs,
         ) -> NiftiStudy:
-        id = resolve_id(id, self.list_studies)
+        id = resolve_id(id, self.list_studies, allow_range=False)
         index = self.__index[self.__index['study-id'] == id].copy() if self.__index is not None else None
 
         # Get 'ct_from' study.

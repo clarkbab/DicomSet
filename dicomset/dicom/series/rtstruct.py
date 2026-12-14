@@ -76,7 +76,7 @@ class DicomRtStructSeries(DicomSeries):
         **kwargs,
         ) -> bool:
         all_ids = self.list_regions(**kwargs)
-        disk_regions = list_rtstruct_regions(self.dicom, landmark_regexp=landmark_regexp)
+        disk_regions = list_rtstruct_regions(self.dicom, landmark_regexp=self.landmark_regexp)
         region_ids = regions_to_list(region_ids, disk_regions=disk_regions, literals={ 'all': all_ids }, struct_map=self.__struct_map)
         n_overlap = len(np.intersect1d(region_ids, all_ids))
         return n_overlap > 0 if any else n_overlap == len(region_ids)
@@ -99,6 +99,7 @@ class DicomRtStructSeries(DicomSeries):
         landmark_regexp: RegExp | List[RegExp] | None = None,
         points_only: bool = False,
         use_world_coords: bool = True,
+        use_mapping: bool = True,
         **kwargs,
         ) -> Landmarks3D:
         # Get landmarks regexps.
@@ -106,10 +107,24 @@ class DicomRtStructSeries(DicomSeries):
             landmark_regexp = self.__struct_map.landmark_regexps
 
         # Load landmarks.
-        landmark_ids = self.list_landmarks(landmark_ids=landmark_ids, landmark_regexp=landmark_regexp, **kwargs)
-        _, landmarks_data = from_rtstruct_dicom(self.dicom, self.ref_ct.size, self.ref_ct.affine, landmark_ids=landmark_ids, landmark_regexp=landmark_regexp, region_ids=None)
+        landmark_ids = self.list_landmarks(landmark_ids=landmark_ids, landmark_regexp=landmark_regexp, use_mapping=use_mapping, **kwargs)
+        disk_ids = list_rtstruct_landmarks(self.dicom, landmark_regexp=landmark_regexp)
+        if self.__struct_map is not None and use_mapping:
+            mapped_ids = {l: self.__struct_map.map_api_to_disk(l, disk_ids=disk_ids) for l in landmark_ids}
+            requested_ids = list(sorted({d for ids in mapped_ids.values() for d in ids}))
+        else:
+            mapped_ids = None
+            requested_ids = landmark_ids
+        _, landmarks_data = from_rtstruct_dicom(self.dicom, self.ref_ct.size, self.ref_ct.affine, landmark_ids=requested_ids, landmark_regexp=landmark_regexp, region_ids=None)
         if landmarks_data is None:
             return None
+        if mapped_ids is not None:
+            mapped = []
+            for l, ids in mapped_ids.items():
+                rows = landmarks_data[landmarks_data['landmark-id'].isin(ids)].copy()
+                rows['landmark-id'] = l
+                mapped.append(rows)
+            landmarks_data = pd.concat(mapped, ignore_index=True)
 
         # Add extra columns - in case we're concatenating landmarks from multiple patients/studies.
         if add_ids:
@@ -165,8 +180,7 @@ class DicomRtStructSeries(DicomSeries):
         if landmark_ids == 'all':
             if use_mapping:
                 # Map back to the API landmark names.
-                api_landmarks = [self.__struct_map.map_disk_to_api(r) for r in true_disk_landmarks]
-                api_landmarks = [r for rs in api_landmarks for r in (rs if isinstance(rs, list) else [rs])]
+                api_landmarks = self.__struct_map.map_disk_to_api(true_disk_landmarks)
             else:
                 api_landmarks = true_disk_landmarks
         else:
@@ -212,8 +226,7 @@ class DicomRtStructSeries(DicomSeries):
         if region_ids == 'all':
             if use_mapping:
                 # Map back to the API region names.
-                api_regions = [self.__struct_map.map_disk_to_api(r) for r in true_disk_regions]
-                api_regions = [r for rs in api_regions for r in (rs if isinstance(rs, list) else [rs])]
+                api_regions = self.__struct_map.map_disk_to_api(true_disk_regions)
             else:
                 api_regions = true_disk_regions
         else:
@@ -251,7 +264,7 @@ class DicomRtStructSeries(DicomSeries):
         self,
         region_ids: RegionID | List[RegionID] | RegionList | Literal['all'] = 'all',
         landmark_regexp: RegExp | List[RegExp] | None = None,
-        return_regions: bool = False,
+        return_regions: bool = True,
         use_mapping: bool = True,
         **kwargs,
         ) -> Tuple[List[RegionID], BatchLabelImage3D]:
@@ -269,15 +282,6 @@ class DicomRtStructSeries(DicomSeries):
         # These are need for matching regexps from the region map.
         true_disk_regions = list_rtstruct_regions(self.dicom, landmark_regexp=landmark_regexp)
 
-        # Add regions data.
-        # This is pretty inefficient as we load up the rtstruct dicom for each API region individually.
-        # We should probably batch this operation.
-        # This should be easy - just concatenate the list of resolved disk regions (I don't think the
-        # from_rtstruct_dicom code sorts or uniques the list - this is important because different API
-        # regions could map to the same disk region). An even better way would be to form a map from API
-        # to disk regions (we already have) and just load the unique disk regions and then map the results
-        # back for the region aggregation.
-
         # Map API regions, i.e. get the required disk regions for each API region.
         disk_regions = {}
         for r in region_ids:
@@ -289,7 +293,7 @@ class DicomRtStructSeries(DicomSeries):
         # Load up a unique set of disk regions.
         unique_disk_regions = [ri for r in disk_regions.values() for ri in r]
         unique_disk_regions = list(sorted(set(unique_disk_regions)))
-        _, labels = from_rtstruct_dicom(self.dicom, self.ref_ct.size, self.ref_ct.affine, landmark_ids=None, region_ids=disk_regions)
+        _, labels = from_rtstruct_dicom(self.dicom, self.ref_ct.size, self.ref_ct.affine, landmark_ids=None, region_ids=unique_disk_regions)
 
         # Aggregate results for each API region.
         regions_data = None    # We don't know the shape yet.

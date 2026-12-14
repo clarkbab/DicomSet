@@ -1,6 +1,7 @@
 import itertools
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+from numbers import Integral
 import numpy as np
 import os
 import pandas as pd
@@ -22,6 +23,27 @@ from .transforms import crop, hist_eq as hist_eq_fn, resample, rotate_image
 
 VIEWS = ['Sagittal', 'Coronal', 'Axial']
 
+def resolve_views(
+    views: View | List[View] | Literal['all'],
+    ) -> List[Literal[0, 1, 2]]:
+    if views == 'all':
+        return [0, 1, 2]
+    views = views if isinstance(views, list) else [views]
+    if not views:
+        raise ValueError("'views' must contain at least one view.")
+
+    names: Dict[str, Literal[0, 1, 2]] = {'sagittal': 0, 'coronal': 1, 'axial': 2}
+    indices: Dict[int, Literal[0, 1, 2]] = {0: 0, 1: 1, 2: 2}
+    resolved: List[Literal[0, 1, 2]] = []
+    for v in views:
+        if isinstance(v, str) and v.lower() in names:
+            resolved.append(names[v.lower()])
+        elif isinstance(v, Integral) and not isinstance(v, bool) and v in indices:
+            resolved.append(indices[int(v)])
+        else:
+            raise ValueError(f"Invalid view '{v}'; expected 0, 1, 2, sagittal, coronal, or axial.")
+    return resolved
+
 # CT windowing presets: (width, level).
 WINDOW_PRESETS = {
     'bone': (1800, 400),
@@ -41,7 +63,7 @@ def __get_origin_2d(
     return (origin_x, origin_y)
 
 def __get_view_aspect(
-    view: View,
+    view: Literal[0, 1, 2],
     affine: AffineMatrix3D | None,
     ) -> float | None:
     if affine is None:
@@ -53,7 +75,7 @@ def __get_view_aspect(
 
 # Assuming data is in LPS orientation.
 def __get_view_origin(
-    view: View,
+    view: Literal[0, 1, 2],
     ) -> Tuple[Literal['lower', 'upper'], Literal['lower', 'upper']]:
     # Sagittal: x=P+, y=S+
     if view == 0:
@@ -66,7 +88,7 @@ def __get_view_origin(
         return ('lower', 'upper')
 
 def __get_view_slice(
-    view: View,
+    view: Literal[0, 1, 2],
     data: np.ndarray,
     idx: int,
     ) -> np.ndarray:
@@ -75,7 +97,7 @@ def __get_view_slice(
     return data[tuple(slicing)]
 
 def __get_view_xy(
-    view: View,
+    view: Literal[0, 1, 2],
     values: tuple | np.ndarray,
     ) -> tuple:
     axes = [i for i in range(3) if i != view]
@@ -1647,7 +1669,7 @@ def plot_slice(
 def plot_volume(
     data: Image3D | DicomSeries | NiftiSeries | None,
     affine: AffineMatrix3D | None = None,
-    ax: mpl.axes.Axes | List[mpl.axes.Axes] | None = None,
+    ax: mpl.axes.Axes | List[mpl.axes.Axes] | List[List[mpl.axes.Axes]] | None = None,
     box: Box3D | BatchBox3D | RegionID | List[Box3D | RegionID] | None = None,
     cmap: str = 'gray',
     crop: Box3D | Point3D | RegionID | None = None,
@@ -1661,7 +1683,7 @@ def plot_volume(
     grid_affine: AffineMatrix3D | None = None,
     grid_alpha: Number = 1.0,
     hist_eq: bool = False,
-    idx: int | float | Literal['com', 'l:0', 'p:0'] | Point3D | None = None,
+    idx: int | float | str | Point3D | List[int | float | str | Point3D | None] | None = None,
     labels: LabelImage3D | BatchLabelImage3D | List[LabelImage3D] | None = None,
     label_names: RegionID | List[RegionID] | None = None,
     centre_method: Literal['com', 'fov'] = 'com',
@@ -1694,7 +1716,15 @@ def plot_volume(
     vmin: Number | None = None,
     vmax: Number | None = None,
     window: Window | None = None,
-    ) -> np.ndarray | None:
+    expand_views: Literal['cols', 'rows'] = 'rows',
+    ) -> List[mpl.axes.Axes] | np.ndarray | None:
+    views = resolve_views(views)
+    indices = idx if isinstance(idx, list) else [idx]
+    if not indices:
+        raise ValueError("'idx' must contain at least one slice.")
+    if len(indices) > 1 and expand_views not in ('cols', 'rows'):
+        raise ValueError("'expand_views' must be 'cols' or 'rows'.")
+
     # Resolve labels.
     labels = to_numpy(labels)
     labels = __resolve_labels(labels, dim=3)
@@ -1757,12 +1787,11 @@ def plot_volume(
     # Resolve points and point names.
     points, point_names = __resolve_points(points, affine=affine, point_names=point_names)
 
-    # Resolve views.
-    views = list(range(3)) if views == 'all' else (views if isinstance(views, list) else [views])
-
-    # Resolve idx to a 3D voxel point.
-    idx_vox = __resolve_point(idx, data.shape, affine=affine, centre_method=centre_method, data=data, label_names=label_names, labels=labels, point_names=point_names, points=points)
-    idx_vox = to_tuple(np.round(to_numpy(idx_vox)).astype(int))
+    # Resolve each idx to a 3D voxel point.
+    idx_voxs = []
+    for i in indices:
+        point = __resolve_point(i, data.shape, affine=affine, centre_method=centre_method, data=data, label_names=label_names, labels=labels, point_names=point_names, points=points)
+        idx_voxs.append(to_tuple(np.round(to_numpy(point)).astype(int)))
 
     # Resolve crosshairs to image coords.
     crosshairs_vox = __resolve_crosshairs(crosshairs, data.shape, affine=affine, centre_method=centre_method, data=data, label_names=label_names, labels=labels, point_names=point_names, points=points)
@@ -1773,16 +1802,33 @@ def plot_volume(
     # Resolve boxes for overlay.
     boxes = __resolve_boxes(box, data.shape, affine=affine, label_names=label_names, labels=labels, point_names=point_names, points=points)
 
+    if len(indices) == 1:
+        shape = (1, len(views))
+    elif expand_views == 'rows':
+        shape = (len(views), len(indices))
+    else:
+        shape = (len(indices), len(views))
+
     if ax is not None:
-        axs = arg_to_list(ax, mpl.axes.Axes)
-        assert len(axs) == len(views), f"Expected {len(views)} axes but got {len(axs)}."
+        axs = np.asarray(ax, dtype=object)
+        if axs.size != shape[0] * shape[1] or (axs.ndim == 2 and axs.shape != shape) or axs.ndim > 2:
+            raise ValueError(f"Expected axes in a flat list or grid of shape {shape}, but got shape {axs.shape}.")
+        axs_grid = axs.reshape(shape)
+        if not all(isinstance(a, mpl.axes.Axes) for a in axs_grid.flat):
+            raise ValueError("'ax' must contain matplotlib axes.")
         show = False
     else:
-        _, axs_grid = plt.subplots(1, len(views), figsize=figsize, squeeze=False)
-        axs = list(axs_grid[0])
+        _, axs_grid = plt.subplots(*shape, figsize=figsize, squeeze=False)
         show = True
 
-    for col_ax, v in zip(axs, views):
+    for i, col_ax in enumerate(axs_grid.flat):
+        row, col = divmod(i, shape[1])
+        if len(indices) == 1:
+            v, idx_vox = views[col], idx_voxs[0]
+        elif expand_views == 'rows':
+            v, idx_vox = views[row], idx_voxs[col]
+        else:
+            v, idx_vox = views[col], idx_voxs[row]
         view_idx = idx_vox[v]
 
         # Compute the view crop box.
@@ -1846,7 +1892,7 @@ def plot_volume(
                 col_ax.contour(label_bin.T, colors=[label_palette[j]], levels=[0.5], linestyles='solid')
 
             # Add legend on first view only.
-            if label_names_list is not None and v == views[0]:
+            if label_names_list is not None and col_ax is axs_grid[0, 0]:
                 handles = [mpl.patches.Patch(facecolor=label_palette[j], label=label_names_list[j]) for j in range(len(labels)) if j < len(label_names_list)]
                 col_ax.legend(fontsize='small', framealpha=0.7, handles=handles, loc='upper right')
 
@@ -2014,14 +2060,14 @@ def plot_volume(
 
     # Overall title above all views.
     if title is not None:
-        axs[0].figure.suptitle(title, fontsize=title_fontsize)
+        axs_grid[0, 0].figure.suptitle(title, fontsize=title_fontsize)
 
     if show:
         plt.tight_layout()
         plt.show()
 
     if return_axis:
-        return axs
+        return list(axs_grid[0]) if len(indices) == 1 else axs_grid
 
 def __resolve_boxes(
     box: Box | BatchBox | RegionID | List[Box | RegionID] | None,

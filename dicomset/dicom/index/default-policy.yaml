@@ -1,17 +1,23 @@
+# The default policy is lenient by default - otherwise it could be confusing
+# for users why their data is not indexed. They can apply restrictive policies
+# as required.
 ct:
     from: {}
-    slice:
-        inconsistent-spacing:
-            allow: false
-        non-standard-orientation:
-            allow: false
-    slices:
-        inconsistent-position:
-            allow: false
-        inconsistent-spacing:
-            allow: false
+    # Checks that all slices have the same ImagePositionPatient.
+    inconsistent-position:
+        allow: true
+    # Checks that all slices have consistent PixelSpacing in the XY plane.
+    inconsistent-xy-spacing:
+        allow: true
+    # Checks that all slices have consistent spacing along the Z axis. If allowed,
+    # slices are assigned to the nearest grid positions using the closest slice only.
+    inconsistent-z-spacing:
+        allow: true
+    # Checks that all slices have a non-rotated ImageOrientationPatient.
+    rotated-orientation:
+        allow: true
 duplicates:
-    allow: false
+    allow: true
 mr:
     from: {}
 patient:

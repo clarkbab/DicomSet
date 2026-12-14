@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import torch
 from typing import List, Tuple
 
@@ -13,7 +14,7 @@ from .args import bubble_args
 # this library.
 
 def to_numpy(
-    data: bool | Number | str | List[bool | Number | str] | np.ndarray | torch.Tensor | torch.Size,
+    data: bool | Number | str | List[bool | Number | str] | np.ndarray | pd.DataFrame | pd.Series | torch.Tensor | torch.Size,
     broadcast: int | None = None,
     dtype: np.dtype | None = None,
     return_type: bool = False,
@@ -34,6 +35,8 @@ def to_numpy(
         data = np.array(data)
     elif isinstance(data, torch.Size):
         data = np.array(data)
+    elif isinstance(data, (pd.Series, pd.DataFrame)):
+        data = data.to_numpy()
     elif isinstance(data, torch.Tensor):
         data = data.detach().cpu().numpy()
 

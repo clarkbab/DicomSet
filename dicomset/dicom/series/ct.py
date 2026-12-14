@@ -68,9 +68,8 @@ class DicomCtSeries(DicomSeries):
         dicoms = list(sorted(dicoms, key=lambda c: c.ImagePositionPatient[2]))
         self.__dicoms = dicoms
 
-        # Consistency is checked during indexing.
-        # TODO: Change 'check_consistency' to be more granular and set based on the index policy.
-        self.__data, self.__affine = from_ct_dicom(dicoms)
+        check_z_spacing = not self.index_policy['inconsistent-z-spacing']['allow']
+        self.__data, self.__affine = from_ct_dicom(dicoms, check_z_spacing=check_z_spacing)
 
     @property
     @ensure_loaded('__affine', '__load_data')

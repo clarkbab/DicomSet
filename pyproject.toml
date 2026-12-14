@@ -9,6 +9,7 @@ description = "Python library for DICOM processing, visualisation and analysis."
 readme = "README.md"
 requires-python = ">=3.8"
 dependencies = [
+    "fpdf2",
     "mymi",
     "numpy",
     "opencv-python",

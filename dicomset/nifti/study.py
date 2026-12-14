@@ -44,6 +44,17 @@ class NiftiStudy(IndexMixin, Study):
             logger.warning(f"More than one '{modality}' series found for '{self}', defaulting to latest.")
         return self.series(serieses[-1], modality) if len(serieses) > 0 else None
 
+    # Landmarks require a CT frame-of-reference for image coordinates and CT sampling.
+    # Reference CT is determined through matching series ID which might be a little brittle.
+    def reference_ct(
+        self,
+        series_id: SeriesID,
+    ) -> NiftiCtSeries | None:
+        if self.has_series(series_id, 'ct'):
+            logger.info(f"Using reference CT series '{series_id}' for '{self}' based on matching series ID.")
+            return self.series(series_id, 'ct')
+        return self.default_series('ct')
+
     @property
     def dicom(self) -> DicomStudy:
         if self.__index is None:
@@ -93,8 +104,15 @@ class NiftiStudy(IndexMixin, Study):
 
         # Filter by series ID.
         if series_id != 'all':
-            series_ids = arg_to_list(series_id, str)
-            series_ids = [s for s in series_ids if s in series_ids]
+            all_ids = series_ids
+            selected_ids = []
+            for sid in arg_to_list(series_id, str):
+                resolved = resolve_id(sid, all_ids, allow_range=True)
+                if isinstance(resolved, list):
+                    selected_ids.extend(resolved)
+                elif resolved in all_ids:
+                    selected_ids.append(resolved)
+            series_ids = [sid for sid in all_ids if sid in selected_ids]
 
         return series_ids
 
@@ -112,32 +130,31 @@ class NiftiStudy(IndexMixin, Study):
         modality: NiftiModality,
         ) -> NiftiImageSeries | NiftiLandmarksSeries | NiftiRegionsSeries:
         if modality == 'ct':
-            id = resolve_id(id, lambda: self.list_series('ct'))
+            id = resolve_id(id, lambda: self.list_series('ct'), allow_range=False)
             if self.__ct_from is None:
                 index = self.__index[(self.__index['dataset'] == self.__dataset.id) & (self.__index['patient-id'] == self.__patient.id) & (self.__index['study-id'] == self.__id) & (self.__index['series-id'] == id) & (self.__index['modality'] == 'ct')].copy() if self.__index is not None else None
                 return NiftiCtSeries(self.__dataset, self.__patient, self, id, index=index)
             else:
                 return self.__ct_from.series(id, modality)
         elif modality == 'dose':
-            id = resolve_id(id, lambda: self.list_series('dose'))
+            id = resolve_id(id, lambda: self.list_series('dose'), allow_range=False)
             # Could multiple series have the same series-id? Yeah definitely.
             index = self.__index[(self.__index['dataset'] == self.__dataset.id) & (self.__index['patient-id'] == self.__patient.id) & (self.__index['study-id'] == self.__id) & (self.__index['series-id'] == id) & (self.__index['modality'] == 'dose')].copy() if self.__index is not None else None
             return NiftiDoseSeries(self.__dataset, self.__patient, self, id, index=index)
         elif modality == 'landmarks':
-            id = resolve_id(id, lambda: self.list_series('landmarks'))
+            id = resolve_id(id, lambda: self.list_series('landmarks'), allow_range=False)
             index = self.__index[(self.__index['dataset'] == self.__dataset.id) & (self.__index['patient-id'] == self.__patient.id) & (self.__index['study-id'] == self.__id) & (self.__index['series-id'] == id) & (self.__index['modality'] == 'landmarks')].copy() if self.__index is not None else None
-            ref_ct = self.default_series('ct')
+            ref_ct = self.reference_ct(id)
             ref_dose = self.default_series('dose')
             return NiftiLandmarksSeries(self.__dataset, self.__patient, self, id, index=index, ref_ct=ref_ct, ref_dose=ref_dose, struct_map=self.__struct_map)
         elif modality == 'mr':
-            id = resolve_id(id, lambda: self.list_series('mr'))
+            id = resolve_id(id, lambda: self.list_series('mr'), allow_range=False)
             index = self.__index[(self.__index['dataset'] == self.__dataset.id) & (self.__index['patient-id'] == self.__patient.id) & (self.__index['study-id'] == self.__id) & (self.__index['series-id'] == id) & (self.__index['modality'] == 'mr')].copy() if self.__index is not None else None
             return NiftiMrSeries(self.__dataset, self.__patient, self, id, index=index)
         elif modality == 'regions':
-            id = resolve_id(id, lambda: self.list_series('regions'))
+            id = resolve_id(id, lambda: self.list_series('regions'), allow_range=False)
             index = self.__index[(self.__index['dataset'] == self.__dataset.id) & (self.__index['patient-id'] == self.__patient.id) & (self.__index['study-id'] == self.__id) & (self.__index['series-id'] == id) & (self.__index['modality'] == 'regions')].copy() if self.__index is not None else None
-            ref_ct = self.default_series('ct')
-            return NiftiRegionsSeries(self.__dataset, self.__patient, self, id, index=index, ref_ct=ref_ct, struct_map=self.__struct_map)
+            return NiftiRegionsSeries(self.__dataset, self.__patient, self, id, index=index, struct_map=self.__struct_map)
         else:
             raise ValueError(f"Unknown NiftiSeries modality '{modality}'.")
 

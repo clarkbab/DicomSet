@@ -9,7 +9,7 @@ from typing import Callable, List, Literal, Tuple, TYPE_CHECKING
 if TYPE_CHECKING:
     import SimpleITK as sitk
 
-from ..typing import AffineMatrix, BatchChannelImage, BatchChannelLabelImage, BatchImage, BatchLabelImage, BatchLabelImage, Box, ChannelImage, Image, LabelImage, LabelImage, Landmark, Landmarks, Number, Point, Points, Size, Spacing, SpatialDim
+from ..typing import AffineMatrix, AffineMatrix1D, BatchChannelImage, BatchChannelLabelImage, BatchImage, BatchLabelImage, BatchLabelImage, Box, ChannelImage, ChannelSignal, Image, LabelImage, LabelImage, Landmark, Landmarks, Number, Point, Points, Signal, SignalBox, SignalSize, Size, Spacing, SpatialDim
 from .args import alias_kwargs, arg_to_list, bubble_args
 from .conversion import to_numpy, to_tensor
 from .geometry import affine_direction, affine_origin, affine_spacing, assert_box_width, create_affine, fov, to_image_coords, to_world_coords
@@ -23,10 +23,10 @@ if TYPE_CHECKING:
     ('a', 'affine'),
 )
 def __spatial_centre_crop(
-    data: Image,
-    size: Size,
-    affine: AffineMatrix | None = None,
-    ) -> Image:
+    data: Image | Signal,
+    size: Size | SignalSize,
+    affine: AffineMatrix | AffineMatrix1D | None = None,
+    ) -> Image | Signal:
     # Convert size from world coords (mm) to voxels if affine is provided.
     if affine is not None:
         spacing = affine_spacing(affine)
@@ -58,6 +58,9 @@ def __box_slices(
 
     # Clip the box to the image bounds.
     size = np.array(shape)
+    if len(shape) == 1:
+        start, end = np.clip(box[:, 0], 0, size[0])
+        return (slice(int(start), int(end)),)
     box_min = np.array(box[0]).clip(0)
     box_max = (size - np.array(box[1])).clip(0)
     return tuple(slice(int(mn), int(s - mx)) for mn, mx, s in zip(box_min, box_max, size))
@@ -67,10 +70,10 @@ def __box_slices(
     ('a', 'affine'),
 )
 def __spatial_crop(
-    data: Image,
-    crop_box: Box,
-    affine: AffineMatrix | None = None,
-    ) -> Image:
+    data: Image | Signal,
+    crop_box: Box | SignalBox,
+    affine: AffineMatrix | AffineMatrix1D | None = None,
+    ) -> Image | Signal:
     data, return_type = to_tensor(data, return_type=True)
     data = data[__box_slices(crop_box, data.shape, affine=affine)]
 
@@ -83,11 +86,11 @@ def __spatial_crop(
     ('a', 'affine'),
 )
 def __spatial_crop_or_pad(
-    data: Image,
-    crop_box: Box,
-    affine: AffineMatrix | None = None,
+    data: Image | Signal,
+    crop_box: Box | SignalBox,
+    affine: AffineMatrix | AffineMatrix1D | None = None,
     fill: float | Literal['max', 'mean', 'median', 'min'] = 'min',
-    ) -> Image:
+    ) -> Image | Signal:
     data, return_type = to_tensor(data, return_type=True)
     crop_box = __resolve_box(crop_box, data.shape, affine=affine)
     assert_box_width(crop_box)
@@ -96,6 +99,8 @@ def __spatial_crop_or_pad(
     # Convert box to voxel coordinates.
     if affine is not None:
         crop_box = to_image_coords(crop_box, affine=affine)
+        if data.ndim == 1:
+            crop_box = np.sort(crop_box, axis=0)
 
     # Perform padding - clip if padding is less than zero.
     size = np.array(data.shape)
@@ -145,13 +150,13 @@ def __spatial_hist_eq(
     ('mx', 'max'),
 )
 def __spatial_minmax(
-    data: Image,
+    data: Image | Signal | ChannelSignal,
     data_min: Number | Literal['min'] = 'min',
     data_max: Number | Literal['max'] = 'max',
     # Takes the data min/max and puts them at these values.
     min: Number = 0.0,
     max: Number = 1.0,
-    ) -> Image:
+    ) -> Image | Signal | ChannelSignal:
     data, return_type = to_tensor(data, return_type=True)
     if data_min == 'min':
         data_min = float(data.min())
@@ -238,22 +243,25 @@ def __spatial_one_hot_decode(
     ('f', 'fill'),
 )
 def __spatial_pad(
-    data: Image,
-    box: Box,
-    affine: AffineMatrix | None = None,
+    data: Image | Signal,
+    box: Box | SignalBox,
+    affine: AffineMatrix | AffineMatrix1D | None = None,
     fill: float | Literal['min'] = 'min',
-    ) -> Image:
+    ) -> Image | Signal:
     assert_box_width(box)
     data, return_type = to_tensor(data, return_type=True)
     fill = __resolve_fill(data, fill)
 
     # Convert box to voxel coordinates.
     if affine is not None:
-        min_mm, max_mm = box
-        spacing = affine_spacing(affine)
-        origin = affine_origin(affine)
-        min = tuple(np.round((np.array(min_mm) - origin) / spacing).astype(int))
-        max = tuple(np.round((np.array(max_mm) - origin) / spacing).astype(int))
+        if data.ndim == 1:
+            min, max = np.sort(to_image_coords(box, affine=affine), axis=0)
+        else:
+            min_mm, max_mm = box
+            spacing = affine_spacing(affine)
+            origin = affine_origin(affine)
+            min = tuple(np.round((np.array(min_mm) - origin) / spacing).astype(int))
+            max = tuple(np.round((np.array(max_mm) - origin) / spacing).astype(int))
     else:
         min, max = box
 
@@ -396,7 +404,7 @@ def __spatial_sample(
     affine: AffineMatrix | None = None,
     fill: Number | Literal['min'] = 'min',
     sample_col: str = 'sample',
-    sample_size: Size | None = None,    # Defaults to point sample - e.g. (0, 0, 0) for 3D.
+    sample_size: Size | None = None,
     sample_spacing: Spacing | None = None,  # Defaults to 1.0 isotropic.
     transform: sitk.Transform | None = None,
     **kwargs,
@@ -410,10 +418,18 @@ def __spatial_sample(
     if points.ndim == 1:
         points = points[None, :]
     dim = points.shape[1]
-    if sample_size is None:
-        sample_size = (1,) * dim
     if sample_spacing is None:
         sample_spacing = (1.0,) * dim
+    sample_spacing = tuple(float(s) for s in sample_spacing)
+    if len(sample_spacing) != dim or any(not np.isfinite(s) or s <= 0 for s in sample_spacing):
+        raise ValueError(f"'sample_spacing' must contain {dim} positive finite values, got {sample_spacing}.")
+    if sample_size is None:
+        output_size = (1,) * dim
+    else:
+        sample_size = tuple(float(s) for s in sample_size)
+        if len(sample_size) != dim or any(not np.isfinite(s) or s <= 0 for s in sample_size):
+            raise ValueError(f"'sample_size' must contain {dim} positive finite values, got {sample_size}.")
+        output_size = tuple(int(np.ceil(f / s)) for f, s in zip(sample_size, sample_spacing))
 
     # Slow import so postponing until method call.
     import SimpleITK as sitk
@@ -422,8 +438,8 @@ def __spatial_sample(
     is_boolean = data.dtype == bool
     if is_boolean:
         data = data.astype(np.uint8)
-    if sample_spacing is not None:
-        sample_spacing = tuple(float(s) for s in sample_spacing)
+    elif np.issubdtype(data.dtype, np.integer):
+        data = data.astype(np.float64)
 
     # Create 'sitk' image and set parameters.
     img = to_sitk_image(data, affine=affine, dim=dim)
@@ -434,11 +450,8 @@ def __spatial_sample(
     filter.SetDefaultPixelValue(fill)
     if is_boolean:
         filter.SetInterpolator(sitk.sitkNearestNeighbor)
-    if sample_size == (1, 1, 1):     # Sample a single point.
-        output_size = (1, 1, 1)
-    else:
-        output_size = tuple(int(np.ceil(f / s)) for f, s in zip(sample_size, sample_spacing))
     filter.SetSize(output_size)
+    filter.SetOutputSpacing(sample_spacing)
     if transform is not None:
         filter.SetTransform(transform)
 
@@ -447,7 +460,7 @@ def __spatial_sample(
     # regular grids of sampling points.
     samples = []
     for p in points:
-        origin = tuple(np.array(p) - (np.array(sample_size) / 2))
+        origin = tuple(np.array(p) - (np.array(output_size) - 1) * np.array(sample_spacing) / 2)
         filter.SetOutputOrigin(origin)
         rimg = filter.Execute(img)
         rimg, _ = from_sitk_image(rimg)
@@ -468,23 +481,26 @@ def __spatial_sample(
     ('m', 'mean'),
     ('s', 'std'),
 )
-def __standardise(
-    data: Image,
+def __spatial_standardise(
+    data: Image | Signal | ChannelSignal,
+    data_mean: Number | Literal['mean'] = 'mean',
+    data_std: Number | Literal['std'] = 'std',
     # Takes the data mean/std and puts them at these values.
     mean: Number = 0.0,
     std: Number = 1.0,
-    ) -> Image:
+    ) -> Image | Signal | ChannelSignal:
     data, return_type = to_tensor(data, return_type=True)
-    if mean == 'mean':
-        mean = float(data.mean())
-    if std == 'std':
-        std = float(data.std())
-    if std == 0:
+    if not data.is_floating_point():
+        data = data.to(torch.float32)
+    if data_mean == 'mean':
+        data_mean = float(data.mean())
+    if data_std == 'std':
+        data_std = float(data.std()) if data.numel() > 1 else 0.0
+    if data_std == 0:
         if return_type is np.ndarray:
             return to_numpy(data)
         return data
-    # Standardise to mean 0 and std 1.
-    data = (data - mean) / std
+    data = (data - data_mean) / data_std * std + mean
     if return_type is np.ndarray:
         data = to_numpy(data)
     return data
@@ -492,11 +508,12 @@ def __standardise(
 # Transposes spatial coordinates, whilst maintaining initial batch/channel dimensions.
 @bubble_args(__spatial_centre_crop)
 def centre_crop(
-    data: BatchImage | Image,
+    data: BatchImage | Image | Signal | ChannelSignal | pd.Series | pd.DataFrame,
     *args,
     **kwargs,
-    ) -> BatchImage | Image:
-    return compute_channel_or_spatial_transforms(__spatial_centre_crop, data, *args, **kwargs)
+    ) -> BatchImage | Image | Signal | ChannelSignal:
+    """Crop a centred interval for signals; use dim=1 for channel signals."""
+    return compute_channel_or_spatial_transforms(__spatial_centre_crop, data, *args, allow_signal=True, **kwargs)
 
 @alias_kwargs(
     ('a', 'affine'),
@@ -528,12 +545,30 @@ def centre_crop_points(
 )
 def compute_channel_or_spatial_transforms(
     transform_fn: Callable,
-    data: Image | BatchImage | BatchChannelImage,
+    data: Image | BatchImage | BatchChannelImage | Signal | ChannelSignal | pd.Series | pd.DataFrame,
     *args,
     combine_channels: bool = False,
-    dim: SpatialDim | None = None, 
+    dim: SpatialDim | Literal[1] | None = None,
+    allow_signal: bool = False,
+    signal_combine_channels: bool = False,
     **kwargs,
-    ) -> Image | BatchImage | BatchChannelImage:
+    ) -> Image | BatchImage | BatchChannelImage | Signal | ChannelSignal:
+    if allow_signal and isinstance(data, (pd.Series, pd.DataFrame)):
+        data = to_numpy(data)
+    if data.ndim == 1 or dim == 1:
+        if not allow_signal:
+            raise ValueError(f"Transform function '{transform_fn.__name__}' does not support 1D signals.")
+        if data.ndim == 1:
+            if dim not in (None, 1):
+                raise ValueError(f"Expected dim=1 for a signal, got dim={dim}.")
+            return transform_fn(data, *args, **kwargs)
+        if data.ndim != 2:
+            raise ValueError(f"Expected a signal of shape (N,) or (C, N), got {data.shape}.")
+        if combine_channels:
+            if not signal_combine_channels:
+                raise ValueError(f"Transform function '{transform_fn.__name__}' cannot combine signal channels.")
+            return transform_fn(data, *args, **kwargs)
+        return stack([transform_fn(channel, *args, **kwargs) for channel in data])
     if data.ndim == 2:    # 2D image.
         return transform_fn(data, *args, **kwargs) 
     elif data.ndim == 3:  # 2D batch or 3D image.
@@ -593,11 +628,16 @@ def compute_channel_or_spatial_transforms(
 
 @bubble_args(__spatial_crop)
 def crop(
-    data: BatchImage | Image,
+    data: BatchImage | Image | Signal | ChannelSignal | pd.Series | pd.DataFrame,
     *args,
     **kwargs,
-    ) -> BatchImage | Image:
-    return compute_channel_or_spatial_transforms(__spatial_crop, data, *args, **kwargs)
+    ) -> BatchImage | Image | Signal | ChannelSignal:
+    """Crop using a half-open (2, 1) signal box; use dim=1 for channels.
+
+    With a 2x2 signal affine, the box is in coordinate units; otherwise it is
+    in sample indices. The caller must update the signal's origin after cropping.
+    """
+    return compute_channel_or_spatial_transforms(__spatial_crop, data, *args, allow_signal=True, **kwargs)
 
 # To/from sitk image need to be here for circular import reasons (spatial transpose).
 @alias_kwargs(
@@ -618,11 +658,12 @@ def crop_affine(
 # With no affine, point values should change to reflect the new image coordinates.
 @bubble_args(__spatial_crop_or_pad)
 def crop_or_pad(
-    data: BatchImage | Image,
+    data: BatchImage | Image | Signal | ChannelSignal | pd.Series | pd.DataFrame,
     *args,
     **kwargs,
-    ) -> BatchImage | Image:
-    return compute_channel_or_spatial_transforms(__spatial_crop_or_pad, data, *args, **kwargs)
+    ) -> BatchImage | Image | Signal | ChannelSignal:
+    """Crop or pad a signal using a (2, 1) half-open box."""
+    return compute_channel_or_spatial_transforms(__spatial_crop_or_pad, data, *args, allow_signal=True, **kwargs)
 
 @alias_kwargs(
     ('a', 'affine'),
@@ -693,10 +734,10 @@ def hist_eq(
 # to all the input/output params...
 @bubble_args(__spatial_minmax)
 def minmax(
-    data: Image | BatchImage,
+    data: Image | BatchImage | Signal | ChannelSignal | pd.Series | pd.DataFrame,
     **kwargs,
-    ) -> Image | BatchImage:
-    return compute_channel_or_spatial_transforms(__spatial_minmax, data, **kwargs)
+    ) -> Image | BatchImage | Signal | ChannelSignal:
+    return compute_channel_or_spatial_transforms(__spatial_minmax, data, allow_signal=True, signal_combine_channels=True, **kwargs)
 
 @bubble_args(__spatial_one_hot_decode)
 def one_hot_decode(
@@ -715,11 +756,12 @@ def one_hot_encode(
 
 @bubble_args(__spatial_pad)
 def pad(
-    image: Image,
+    image: Image | Signal | ChannelSignal | pd.Series | pd.DataFrame,
     *args, 
     **kwargs,
-    ) -> Image:
-    return compute_channel_or_spatial_transforms(__spatial_pad, image, *args, **kwargs)
+    ) -> Image | Signal | ChannelSignal:
+    """Pad a signal to a (2, 1) half-open box; use dim=1 for channels."""
+    return compute_channel_or_spatial_transforms(__spatial_pad, image, *args, allow_signal=True, **kwargs)
 
 @alias_kwargs(
     ('d', 'data'),
@@ -735,11 +777,17 @@ def resample(
     ('a', 'affine'),
 )
 def __resolve_box(
-    box: Box,
-    size: Size,
-    affine: AffineMatrix | None = None,
-    ) -> Box:
-    size_fov = fov(size, affine=affine)
+    box: Box | SignalBox,
+    size: Size | SignalSize,
+    affine: AffineMatrix | AffineMatrix1D | None = None,
+    ) -> Box | SignalBox:
+    if len(size) == 1:
+        size_fov = np.array([[0], [size[0] - 1]])
+        if affine is not None:
+            size_fov = size_fov * affine[0, 0] + affine[0, 1]
+            size_fov = np.sort(size_fov, axis=0)
+    else:
+        size_fov = fov(size, affine=affine)
     box = np.where(np.isnan(box), size_fov, box)
     return box
 
@@ -770,22 +818,23 @@ def stack(
 # Handles 2/3D batch/channel/spatial images and passes them to the
 # spatial or channel transform. Channel is needed because some transforms
 # merge data across channels - e.g. minmax normalisation.
-@bubble_args(__standardise)
+@bubble_args(__spatial_standardise)
 def standardise(
-    data: Image | BatchImage,
+    data: Image | BatchImage | Signal | ChannelSignal | pd.Series | pd.DataFrame,
     **kwargs,
-    ) -> Image | BatchImage:
-    return compute_channel_or_spatial_transforms(__standardise, data, **kwargs)
+    ) -> Image | BatchImage | Signal | ChannelSignal:
+    """Standardise each signal channel, or all channels with combine_channels."""
+    return compute_channel_or_spatial_transforms(__spatial_standardise, data, allow_signal=True, signal_combine_channels=True, **kwargs)
 
 @alias_kwargs(
     ('a', 'affine'),
 )
 def __spatial_window(
-    data: Image,
-    affine: AffineMatrix | None = None,
-    box: Box | None = None,
+    data: Image | Signal | ChannelSignal,
+    affine: AffineMatrix | AffineMatrix1D | None = None,
+    box: Box | SignalBox | None = None,
     range: Tuple[float | None, float | None] | str | None = None,
-    ) -> Image:
+    ) -> Image | Signal | ChannelSignal:
     data, return_type = to_tensor(data, return_type=True)
     if box is None and range is None:
         raise ValueError("Window: 'box' or 'range' must be provided.")
@@ -809,7 +858,10 @@ def __spatial_window(
         else:
             vmin, vmax = range
     else:
-        region = crop(data, box, affine=affine)
+        if data.ndim == 2 and np.asarray(box).shape == (2, 1):
+            region = stack([__spatial_crop(channel, box, affine=affine) for channel in data])
+        else:
+            region = __spatial_crop(data, box, affine=affine)
         vmin, vmax = region.min(), region.max()
 
     # Apply the intensity window.
@@ -822,10 +874,11 @@ def __spatial_window(
 # Intensity transform.
 @bubble_args(__spatial_window)
 def window(
-    data: Image | BatchImage,
+    data: Image | BatchImage | Signal | ChannelSignal | pd.Series | pd.DataFrame,
     **kwargs,
-    ) -> Image | BatchImage:
-    return compute_channel_or_spatial_transforms(__spatial_window, data, **kwargs)
+    ) -> Image | BatchImage | Signal | ChannelSignal:
+    """Clip signal values by range or a (2, 1) box; use dim=1 for channels."""
+    return compute_channel_or_spatial_transforms(__spatial_window, data, allow_signal=True, signal_combine_channels=True, **kwargs)
 
 @alias_kwargs(
     ('a', 'affine'),
@@ -920,11 +973,14 @@ def transpose(
     return compute_channel_or_spatial_transforms(__spatial_transpose, data, *args, **kwargs)
 
 def __resolve_fill(
-    data: np.ndarray,
+    data: np.ndarray | torch.Tensor,
     fill: Number | Literal['max', 'mean', 'median', 'min'] = 'min',
     ) -> Number:
     if isinstance(fill, (int, float)):
         return fill
+    data = to_numpy(data)
+    if fill == 'max':
+        return float(np.max(data))
     if fill == 'mean':
         return float(np.mean(data))
     if fill == 'median':

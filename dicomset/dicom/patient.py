@@ -104,19 +104,14 @@ class DicomPatient(IndexWithErrorsMixin, Patient):
         if study_ids != 'all':
             study_ids = arg_to_list(study_ids, str)
             all_ids = ids.copy()
-            ids = []
-            for i, id in enumerate(all_ids):
-                # Check if any of the passed 'study_ids' references this ID.
-                for j, sid in enumerate(study_ids):
-                    if sid.startswith('i:'):
-                        # Check if idx refer
-                        idx = int(sid.split(':')[1])
-                        if i == idx or (idx < 0 and i == len(all_ids) + idx):   # Allow negative indexing.
-                            ids.append(id)
-                            break
-                    elif id == sid:
-                        ids.append(id)
-                        break
+            selected_ids = []
+            for sid in study_ids:
+                resolved = resolve_id(sid, all_ids, allow_range=True)
+                if isinstance(resolved, list):
+                    selected_ids.extend(resolved)
+                elif resolved in all_ids:
+                    selected_ids.append(resolved)
+            ids = [id for id in all_ids if id in selected_ids]
 
         # Sort by custom function.
         if sort is not None:
@@ -148,7 +143,7 @@ class DicomPatient(IndexWithErrorsMixin, Patient):
         id: StudyID | int,
         sort: Callable[DicomStudy, int] | None = None,
         ) -> DicomStudy:
-        id = resolve_id(id, lambda: self.list_studies(sort=sort))
+        id = resolve_id(id, lambda: self.list_studies(sort=sort), allow_range=False)
         if not self.has_study(id):
             raise ValueError(f"Study '{id}' not found for patient '{self}'.")
         index = self.__index[self.__index['study-id'] == str(id)].copy()

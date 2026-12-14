@@ -136,28 +136,14 @@ class NiftiDataset(IndexMixin, Dataset):
             #     if not p in all_ids:
             #         logging.warning(f"Filtering by patient ID '{p}' but it doesn't exist in dataset '{self}'.")
 
-            filt_ids = []
-            for i, id in enumerate(ids):
-                # Check if any of the passed 'patient_ids' references this ID.
-                for j, pid in enumerate(patient_ids):
-                    if pid.startswith('i:'):
-                        if '-' in pid and not 'i:-' in pid:   # Make sure negative indexing doesn't match - probably better with a regexp.
-                            # Format 'i:4-8'.
-                            min_idx, max_idx = pid.split(':')[1].split('-')
-                            min_idx, max_idx = int(min_idx), int(max_idx)
-                            if i >= min_idx and i < max_idx:
-                                filt_ids.append(id)
-                                break
-                        else:
-                            # Format: 'i:4' or 'i:-4'.
-                            idx = int(pid.split(':')[1])
-                            if i == idx or (idx < 0 and i == len(ids) + idx):   # Allow negative indexing.
-                                filt_ids.append(id)
-                                break
-                    elif id == pid:
-                        filt_ids.append(id)
-                        break
-            ids = filt_ids
+            resolved_ids = []
+            for pid in patient_ids:
+                resolved_id = resolve_id(pid, ids, allow_range=True)
+                if isinstance(resolved_id, list):
+                    resolved_ids.extend(resolved_id)
+                elif resolved_id in ids:
+                    resolved_ids.append(resolved_id)
+            ids = [id for id in ids if id in resolved_ids]
                         
             # if isinstance(patient_ids, str):
             #     # Check for special group format.
@@ -251,7 +237,7 @@ class NiftiDataset(IndexMixin, Dataset):
         n: int | None = None,
         **kwargs,
         ) -> NiftiPatient:
-        id = resolve_id(id, lambda: self.list_patients(group_id=group_id))
+        id = resolve_id(id, lambda: self.list_patients(group_id=group_id), allow_range=False)
         if n is not None:
             if id is not None:
                 raise ValueError("Cannot specify both 'id' and 'n'.")

@@ -4,7 +4,7 @@ import os
 import pandas as pd
 from pathlib import Path
 import pydicom as dcm
-from re import match
+from re import IGNORECASE, match
 from time import sleep, time
 from tqdm import tqdm
 from typing import Any, Callable, Dict, TypeVar, get_args
@@ -19,6 +19,8 @@ from ...utils.logging import logger
 from ...utils.pandas import append_row, concat_dataframes
 from ...utils.python import deep_merge
 from ..series import DICOM_RTDOSE_REF_RTPLAN_KEY, DICOM_RTPLAN_REF_RTSTRUCT_KEY, DICOM_RTSTRUCT_REF_CT_KEY
+
+CP_FILENAME_REGEXP = r"custom[-_]?policy\.ya?ml"
 
 filepath = os.path.join(os.path.dirname(__file__), 'default-policy.yaml')
 DEFAULT_POLICY = load_yaml(filepath)
@@ -97,8 +99,8 @@ def build_index(
     filepath = os.path.join(dataset_path, 'index-policy.yaml')
     if recreate or not os.path.exists(filepath):
         # Load custom policy.
-        filepath = os.path.join(dataset_path, 'custom-policy.yaml')
-        custom_policy = load_yaml(filepath) if os.path.exists(filepath) else None
+        files = [f for f in os.listdir(dataset_path) if match(CP_FILENAME_REGEXP, f, flags=IGNORECASE)]
+        custom_policy = load_yaml(os.path.join(dataset_path, files[0])) if files else None
 
         # Merge with default policy.
         policy = deep_merge(custom_policy, DEFAULT_POLICY) if custom_policy is not None else DEFAULT_POLICY
@@ -312,7 +314,7 @@ def build_index(
         index_errors = concat_dataframes(index_errors, dup_rows)
         index = index[~is_dup].copy()
 
-    if ct_from is None and not policy['ct']['slice']['non-standard-orientation']['allow']:
+    if ct_from is None and not policy['ct']['rotated-orientation']['allow']:
         # Remove CT slices with non-standard orientation.
         logger.info(f"Removing CT DICOM files with rotated orientation (by 'ImageOrientationPatient').")
         ct_rows = index[index['modality'] == 'ct']
@@ -325,7 +327,7 @@ def build_index(
         index_errors = concat_dataframes(index_errors, non_standard_rows)
         index = index[~index['sop-id'].isin(list(non_standard_rows['sop-id']))].copy()
 
-    if ct_from is None and not policy['ct']['slice']['inconsistent-spacing']['allow']:
+    if ct_from is None and not policy['ct']['inconsistent-xy-spacing']['allow']:
         # Remove CT slices with inconsistent x/y spacing.
         logger.info(f"Removing CT DICOM files with inconsistent x/y spacing (by 'PixelSpacing').")
         ct_rows = index[index['modality'] == 'ct']
@@ -339,7 +341,7 @@ def build_index(
         index_errors = concat_dataframes(index_errors, incons_rows)
         index = index[~index['sop-id'].isin(list(incons_rows['sop-id']))].copy()
 
-    if ct_from is None and not policy['ct']['slices']['inconsistent-position']['allow']:
+    if ct_from is None and not policy['ct']['inconsistent-position']['allow']:
         # Remove CT series with inconsistent x/y position.
         # Won't work with non-standard orientation.
         logger.info(f"Removing CT DICOM files with inconsistent x/y position (by 'ImagePositionPatient').")
@@ -354,7 +356,7 @@ def build_index(
         index_errors = concat_dataframes(index_errors, incons_rows)
         index = index[~index['sop-id'].isin(list(incons_rows['sop-id']))].copy()
 
-    if ct_from is None and not policy['ct']['slices']['inconsistent-spacing']['allow']:
+    if ct_from is None and not policy['ct']['inconsistent-z-spacing']['allow']:
         # Remove CT series with inconsistent z-spacing.
         logger.info(f"Removing CT DICOM files with inconsistent z spacing (by 'ImagePositionPatient').")
         ct_rows = index[index['modality'] == 'ct']

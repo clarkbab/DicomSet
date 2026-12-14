@@ -92,8 +92,15 @@ class DicomStudy(IndexWithErrorsMixin, Study):
 
         # Filter by series ID.
         if series_id != 'all':
-            series_ids = arg_to_list(series_id, str)
-            ids = [i for i in ids if i in series_ids]
+            all_ids = ids
+            selected_ids = []
+            for sid in arg_to_list(series_id, str):
+                resolved = resolve_id(sid, all_ids, allow_range=True)
+                if isinstance(resolved, list):
+                    selected_ids.extend(resolved)
+                elif resolved in all_ids:
+                    selected_ids.append(resolved)
+            ids = [id for id in all_ids if id in selected_ids]
 
         # Add extra info if requested.
         def append_info(s: SeriesID) -> str:
@@ -120,7 +127,7 @@ class DicomStudy(IndexWithErrorsMixin, Study):
         elif modality not in DicomModality.__args__:
             raise ValueError(f"Unrecognised modality '{modality}'. Should be one of {DicomModality.__args__}.")
         else:
-            id = resolve_id(id, lambda: self.list_series(modality))
+            id = resolve_id(id, lambda: self.list_series(modality), allow_range=False)
 
         if not self.has_series(id, modality):
             raise ValueError(f"{modality.upper()} series '{id}' not found for study '{self}'.")
@@ -146,7 +153,7 @@ class DicomStudy(IndexWithErrorsMixin, Study):
             ref_study = self.__ct_from if self.__ct_from is not None else self
 
             # Load ref CT series - required for the frame of reference.
-            ref_ct_id = index['mod-spec'][DICOM_RTSTRUCT_REF_CT_KEY]
+            ref_ct_id = index['dicom-tags'][DICOM_RTSTRUCT_REF_CT_KEY]
             if not index_policy['no-ref-ct']['allow']:
                 # Require use of the referenced CT.
                 ref_ct = ref_study.series(ref_ct_id, 'ct')

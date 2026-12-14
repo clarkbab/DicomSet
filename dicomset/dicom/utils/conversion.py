@@ -416,8 +416,7 @@ def convert_to_nifti(
                                 # nifti dataset.
                                 # Realistically, this conversion will only be run once or maybe a few times at
                                 # the beginning of a project, so it doesn't have to be super efficient.
-                                _, region_data = series.regions_data(region_ids=r)
-                                region_data = region_data[0]    # Region data is a batch.
+                                region_data = series.regions_data(region_ids=r, return_regions=False)
                                 if region_data is not None:
                                     if not os.path.exists(filepath):
                                         logger.info(f"Writing: {series} -> {filepath}")

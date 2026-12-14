@@ -15,8 +15,15 @@ LAZY_IMPORTS = {
         'load_registered_image', 'load_registered_landmarks',
         'load_registered_regions', 'load_registration', 'load_registration_transform',
     ],
+    'plotting': ['plot_patient'],
     'rename': ['rename_patients'],
-    'reports': ['create_regions_report'],
+    'reports': [
+        'create_ct_report',
+        'create_ct_images_report',
+        'create_regions_report',
+        'load_ct_report',
+        'load_regions_report',
+    ],
 }
 
 __all__ = [attr for attrs in LAZY_IMPORTS.values() for attr in attrs]

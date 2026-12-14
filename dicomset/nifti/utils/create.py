@@ -20,11 +20,30 @@ def append_landmarks(
     series_id: SeriesID,
     data: Landmarks3D,
     ) -> None:
+    """Append landmarks, replacing all existing rows with matching IDs.
+
+    Incoming landmark IDs must be unique, non-empty strings. Identical
+    pre-existing duplicates are removed; conflicting existing duplicates must
+    be replaced by incoming landmarks or resolved before saving.
+    """
     set = NiftiDataset(dataset)
     filepath = os.path.join(set.path, 'data', 'patients', patient_id, study_id, 'landmarks', f'{series_id}.csv')
     if not os.path.exists(filepath):
         raise ValueError(f"Landmarks file does not exist for patient {patient_id}, study {study_id}, series {series_id}. Use create_landmarks to create a new file.")
-    df = load_csv(filepath, map_cols={ '0': 0, '1': 1, '2': 2 })    # Loads a strings instead of ints.
+    if 'landmark-id' not in data.columns:
+        raise ValueError("Incoming landmarks must have a 'landmark-id' column.")
+    if not data['landmark-id'].map(lambda x: isinstance(x, str) and bool(x.strip())).all():
+        raise ValueError("Incoming landmark IDs must be non-empty strings.")
+    if data['landmark-id'].duplicated().any():
+        raise ValueError("Incoming landmark IDs must be unique.")
+    df = load_csv(filepath, map_cols={ '0': 0, '1': 1, '2': 2 }, map_types={'landmark-id': str})
+    if 'landmark-id' not in df.columns:
+        raise ValueError(f"Existing landmarks file '{filepath}' has no 'landmark-id' column.")
+    df = df.loc[~df['landmark-id'].isin(data['landmark-id'])]
+    df = df.drop_duplicates()
+    conflicts = df.loc[df['landmark-id'].duplicated(keep=False), 'landmark-id'].unique()
+    if len(conflicts):
+        raise ValueError(f"Existing landmarks have conflicting duplicate IDs in '{filepath}': {conflicts.tolist()}")
     df = pd.concat([df, data], ignore_index=True)
     save_csv(df, filepath)
 

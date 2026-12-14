@@ -252,15 +252,26 @@ def resolve_filepath(filepath: FilePath) -> FilePath:
 def resolve_id(
     id: ID | int,
     all_ids: List[ID] | Callable[[], List[ID]],
-    ) -> str:
-    if isinstance(id, int) or id.startswith('i:'):
-        if isinstance(id, int):
-            idx = id
-        else:
-            idx = int(id.split(':')[1])
-        ids = all_ids()
-        if idx > len(ids) - 1:
-            raise ValueError(f"Index ({idx}) was larger than list (len={len(ids)}).")
-        id = ids[idx]
+    allow_range: bool = True,
+    ) -> str | List[str]:
+    if not isinstance(id, int) and not id.startswith('i:'):
+        return id
 
-    return id
+    # Parse 'i:<idx>' or Python slice notation 'i:<start>:<stop>[:<step>]'.
+    spec = str(id) if isinstance(id, int) else id[2:]
+    try:
+        args = [int(a) if a else None for a in spec.split(':')]
+        if len(args) > 3 or (len(args) == 1 and args[0] is None):
+            raise ValueError
+    except ValueError:
+        raise ValueError(f"Invalid index expression '{id}'. Expected 'i:<idx>' or 'i:<start>:<stop>[:<step>]'.")
+
+    ids = all_ids() if callable(all_ids) else all_ids
+    if len(args) == 1:
+        if not -len(ids) <= args[0] < len(ids):
+            raise ValueError(f"Index ({args[0]}) was outside the list (len={len(ids)}).")
+        return ids[args[0]]
+    if not allow_range:
+        raise ValueError(f"Index expression '{id}' selects multiple IDs, expected a single ID.")
+
+    return ids[slice(*args)]

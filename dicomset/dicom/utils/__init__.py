@@ -15,6 +15,7 @@ LAZY_IMPORTS = {
         'load_registered_image', 'load_registered_landmarks',
         'load_registered_regions', 'load_registration_transform',
     ],
+    'reports': ['create_ct_report', 'create_regions_report', 'load_ct_report', 'load_regions_report'],
     'rename': ['rename_patients'],
 }
 

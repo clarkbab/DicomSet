@@ -95,20 +95,15 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
         # Filter by patient ID.
         if patient_ids != 'all':
             patient_ids = arg_to_list(patient_ids, str)
-            all_ids = ids.copy()
-            ids = []
-            for i, id in enumerate(all_ids):
-                # Check if any of the passed 'patient_ids' references this ID.
-                for j, pid in enumerate(patient_ids):
-                    if pid.startswith('i:'):
-                        # Check if idx refer
-                        idx = int(pid.split(':')[1])
-                        if i == idx or (idx < 0 and i == len(all_ids) + idx):   # Allow negative indexing.
-                            ids.append(id)
-                            break
-                    elif id == pid:
-                        ids.append(id)
-                        break
+            all_ids = ids
+            selected_ids = []
+            for pid in patient_ids:
+                resolved = resolve_id(pid, all_ids, allow_range=True)
+                if isinstance(resolved, list):
+                    selected_ids.extend(resolved)
+                elif resolved in all_ids:
+                    selected_ids.append(resolved)
+            ids = [id for id in all_ids if id in selected_ids]
 
         # Filter by group ID.
         if group_ids != 'all':
@@ -186,7 +181,7 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
         # Load index.
         filepath = os.path.join(self.__dirpath, 'index.csv')
         try:
-            self.__index = load_csv(filepath, eval_cols='mod-spec', map_types=DICOM_INDEX_COLS)
+            self.__index = load_csv(filepath, eval_cols='dicom-tags', map_types=DICOM_INDEX_COLS)
         except pd.errors.EmptyDataError as e:
             logger.info(f"Index empty for dataset '{self}'. Error: {e}")
             self.__index = pd.DataFrame(columns=DICOM_INDEX_COLS.keys())
@@ -194,7 +189,7 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
         # Load error index.
         try:
             filepath = os.path.join(self.__dirpath, 'index-errors.csv')
-            self.__index_errors = load_csv(filepath, eval_cols='mod-spec', map_types=DICOM_ERROR_INDEX_COLS)
+            self.__index_errors = load_csv(filepath, eval_cols='dicom-tags', map_types=DICOM_ERROR_INDEX_COLS)
         except pd.errors.EmptyDataError as e:
             logger.info(f"Error index empty for dataset '{self}'.")
             self.__index_errors = pd.DataFrame(columns=DICOM_ERROR_INDEX_COLS.keys())
@@ -216,7 +211,7 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
         group_ids: GroupID | List[GroupID] | Literal['all'] = 'all',
         **kwargs,
         ) -> DicomPatient:
-        id = resolve_id(id, lambda: self.list_patients(group_ids=group_ids))
+        id = resolve_id(id, lambda: self.list_patients(group_ids=group_ids), allow_range=False)
         if not self.has_patient(id):
             raise ValueError(f"Patient '{id}' not found in dataset '{self}'.")
         index = self.__index[self.__index['patient-id'] == str(id)]

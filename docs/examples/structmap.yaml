@@ -1,4 +1,5 @@
 # Mappings: 
+# - The top-level key may be 'm', 'mapping', or 'mappings'.
 # - Disk regions that match the values in the 'mappings' dict are mapped to the keys (API regions).
 #   This mapping could be recursive, e.g. Brainstem -> BrainStem -> HN_OARs.
 # - Allows renaming, e.g. Brainstem -> BrainStem.
@@ -6,7 +7,15 @@
 # - Allows renaming/combining via regexp, e.g. "^Lung(\s_)?L$" -> Lung_L, and "^Lung_(L|R)$" -> Lung.
 # - These are all kind of the same recipe, all matching disk regions should be mapped to the API
 #   region key, combining masks if there are multiple matches.
+# - By default, a mapping resolving to one disk region hides its mapped name; a mapping resolving
+#   to multiple disk regions retains its mapped names. Cardinality is evaluated for each series.
+# - Put mappings under 'retain' to keep their mapped names, or under 'remove' to hide them
+#   regardless of cardinality. A name hidden by any mapping is hidden even if another retains it.
+# - Mapped names in a chain are treated independently, so combining renamed regions retains the
+#   renamed components but not necessarily their original disk names. 'use_mapping=False' exposes
+#   the original disk names.
 # Lists:
+# - The top-level key may be 'l', 'list', or 'lists'.
 # - Allows user to define lists of regions so that these can be passed in the API instead of the
 #   full list, e.g. series.data(region_id='hn'). These should be unique names, i.e. shouldn't match
 #   an actual region ID.
@@ -15,6 +24,7 @@
 #   and these will be matched to disk regions and expanded to lists.
 # - Should only define lists using API regions.
 # Landmarks:
+# - The top-level key may be 'lm', 'landmark', or 'landmarks'.
 # - Allows us to differentiate between regions and landmarks which have very different data formats.
 #   For mappings/lists landmarks and regions can both be used.
 
@@ -22,6 +32,10 @@ mappings:
   BrainStem: Brainstem
   Parotid_L: re:^Parotid(\s|_)L$
   HN_OARs: [BrainStem, Parotid_L]
+  retain:
+    SpinalCord: Spinal-Cord
+  remove:
+    Lungs: [Lung_L, Lung_R]
 lists:
   hn+lung: [hn, lung]
   hn: [A_Carotid_L, A_Carotid_R, Bone_Mandible, BrachialPlex_L, BrachialPlex_R, Brainstem, Cavity_Oral, Esophagus_S, Larynx_SG, Parotid_L, Parotid_R, SpinalCord]
