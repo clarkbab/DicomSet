@@ -398,10 +398,10 @@ def convert_to_nifti(
                     for sr, dsr in zip(series_ids, dicom_series_ids):
                         series = study.rtstruct_series(dsr)
                         logger.info(f"Inspecting: {series}")
-                        region_ids = series.list_regions(region_ids=region_ids)
+                        series_region_ids = series.list_regions(region_ids=region_ids)
 
                         create_index_entry = False
-                        for r in region_ids:
+                        for r in series_region_ids:
                             filepath = os.path.join(nifti_set.path, 'data', 'patients', p, s, 'regions', sr, f'{r}.nii.gz')
                             if p in patient_ids:
                                 # Do we need to load this?
