@@ -24,6 +24,9 @@ from ..series.rtstruct import DicomRtStructSeries
 if TYPE_CHECKING:
     from ..study import DicomStudy
 
+WRITING_LOG_COLOR = '\033[36m'
+RESET_LOG_COLOR = '\033[0m'
+
 # By default conversion doesn't remove old data but it can be removed.
 # recreate: removes everything.
 # recreate_patients: removes the 'data/patients' folder.
@@ -279,7 +282,7 @@ def convert_to_nifti(
                         # Doesn't overwrite data, if we want to replace some existing data, need to use
                         # a 'recreate' tag, which will remove existing patient data.
                         if not os.path.exists(filepath):
-                            logger.info(f"Writing: {series} -> {filepath}")
+                            logger.info(f"{WRITING_LOG_COLOR}Writing: {series} -> {filepath}{RESET_LOG_COLOR}")
                             save_nifti(series.data, series.affine, filepath)
                         create_index_entry = True
                     elif os.path.exists(filepath):
@@ -321,7 +324,7 @@ def convert_to_nifti(
 
                     if p in patient_ids:
                         if not os.path.exists(filepath):
-                            logger.info(f"Writing: {series} -> {filepath}")
+                            logger.info(f"{WRITING_LOG_COLOR}Writing: {series} -> {filepath}{RESET_LOG_COLOR}")
                             save_nifti(series.data, series.affine, filepath)
                         create_index_entry = True
                     elif os.path.exists(filepath):
@@ -366,7 +369,7 @@ def convert_to_nifti(
                             landmarks_data = series.landmarks_data(add_ids=False, landmark_ids=landmark_ids)
                             if landmarks_data is not None:
                                 if not os.path.exists(filepath):
-                                    logger.info(f"Writing: {series} -> {filepath}")
+                                    logger.info(f"{WRITING_LOG_COLOR}Writing: {series} -> {filepath}{RESET_LOG_COLOR}")
                                     save_csv(landmarks_data, filepath)
                                 create_index_entry = True
                         elif os.path.exists(filepath):
@@ -419,7 +422,7 @@ def convert_to_nifti(
                                 region_data = series.regions_data(region_ids=r, return_regions=False)
                                 if region_data is not None:
                                     if not os.path.exists(filepath):
-                                        logger.info(f"Writing: {series} -> {filepath}")
+                                        logger.info(f"{WRITING_LOG_COLOR}Writing: {series} -> {filepath}{RESET_LOG_COLOR}")
                                         save_nifti(region_data, series.ref_ct.affine, filepath)
                                     create_index_entry = True
                             elif os.path.exists(filepath):
@@ -456,7 +459,7 @@ def convert_to_nifti(
                     create_index_entry = False
                     if p in patient_ids:
                         if not os.path.exists(filepath):
-                            logger.info(f"Writing: {series} -> {filepath}")
+                            logger.info(f"{WRITING_LOG_COLOR}Writing: {series} -> {filepath}{RESET_LOG_COLOR}")
                             save_nifti(series.data, series.affine, filepath)
                         create_index_entry = True
                     elif os.path.exists(filepath):
