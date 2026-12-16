@@ -3,7 +3,7 @@ import pandas as pd
 from typing import Callable, Dict, List
 
 from ..typing import AffineMatrix, BatchImage, BatchLabelImage, Box, Image, LabelImage, Landmarks, Number, Point, Points, SpatialDim
-from .args import alias_kwargs, arg_to_list, bubble_args
+from .args import alias_kwargs, arg_to_list, bubble_kwargs
 from .conversion import to_list, to_numpy
 from .geometry import affine_spacing, centre_of_mass
 from .landmarks import landmarks_dim, points_to_landmarks
@@ -181,14 +181,6 @@ def __spatial_ssim(
     im_range = im_max - im_min
     return structural_similarity(a, b, data_range=im_range)
 
-@bubble_args(__spatial_centroid_error)
-def centroid_error(
-    a: LabelImage | BatchLabelImage,
-    b: LabelImage | BatchLabelImage,
-    **kwargs,
-    ) -> float | List[float]:
-    return compute_channel_or_spatial_metrics(__spatial_centroid_error, [a, b], **kwargs)
-
 # Should I return a list of floats for metrics or a numpy array?
 def compute_channel_or_spatial_metrics(
     spatial_metric_fn: Callable,
@@ -204,7 +196,8 @@ def compute_channel_or_spatial_metrics(
     elif data[0].ndim == 3:  # 2D batch or 3D image.
         # Could be 3D label or batch of 2D labels - assume 3D. 
         if dim is None or dim == 3: # 3D image.
-            logger.warning(f"Metric function '{spatial_metric_fn.__name__}' received 3D arrays with no specified 'dim'. Assuming 3D labels. If these are batches of 2D labels, specify 'dim=2' to compute metric per image in batch.")
+            if dim is None:
+                logger.warning(f"Metric function '{spatial_metric_fn.__name__}' received 3D arrays with no specified 'dim'. Assuming 3D labels. If these are batches of 2D labels, specify 'dim=2' to compute metric per image in batch.")
             return spatial_metric_fn(*data, *args, **kwargs)
         elif dim == 2:                       # Batch of 2D images.
             # Split data into lists.
@@ -219,57 +212,82 @@ def compute_channel_or_spatial_metrics(
     else:
         raise ValueError(f"Metric function '{spatial_metric_fn.__name__}' expects arrays of spatial dimension 2 or 3, with optional batch dimension. Got arrays of shape '{data[0].shape}' with inferred spatial dimension {data[0].ndim}. Specify 'dim' to override inference.")        
 
-@bubble_args(__spatial_dice)
+@bubble_kwargs(
+    compute_channel_or_spatial_metrics,
+    __spatial_centroid_error,
+)
+def centroid_error(
+    a: LabelImage | BatchLabelImage,
+    b: LabelImage | BatchLabelImage,
+    **kwargs,
+    ) -> float | List[float]:
+    return compute_channel_or_spatial_metrics(__spatial_centroid_error, [a, b], **kwargs)
+
+@bubble_kwargs(
+    compute_channel_or_spatial_metrics,
+    __spatial_dice,
+)
 def dice(
     a: LabelImage | BatchLabelImage,
     b: LabelImage | BatchLabelImage,
-    dim: SpatialDim | None = None,
+    **kwargs,
     ) -> float | List[float]:
-    return compute_channel_or_spatial_metrics(__spatial_dice, [a, b], dim=dim)
+    return compute_channel_or_spatial_metrics(__spatial_dice, [a, b], **kwargs)
 
-@bubble_args(__spatial_distances)
+@bubble_kwargs(
+    compute_channel_or_spatial_metrics,
+    __spatial_distances,
+)
 def distances(
     a: LabelImage | BatchLabelImage,
     b: LabelImage | BatchLabelImage,
-    dim: SpatialDim | None = None,
     **kwargs,
     ) -> Dict[str, float] | List[Dict[str, float]]:
-    return compute_channel_or_spatial_metrics(__spatial_distances, [a, b], dim=dim, **kwargs)
+    return compute_channel_or_spatial_metrics(__spatial_distances, [a, b], **kwargs)
 
-@bubble_args(__spatial_kll)
+@bubble_kwargs(
+    compute_channel_or_spatial_metrics,
+    __spatial_kll,
+)
 def kll(
     a: Image | BatchImage,
     b: Image | BatchImage,
-    dim: SpatialDim | None = None,
     **kwargs,
     ) -> float | List[float]:
-    return compute_channel_or_spatial_metrics(__spatial_kll, [a, b], dim=dim, **kwargs)
+    return compute_channel_or_spatial_metrics(__spatial_kll, [a, b], **kwargs)
 
-@bubble_args(__spatial_mse)
+@bubble_kwargs(
+    compute_channel_or_spatial_metrics,
+    __spatial_mse,
+)
 def mse(
     a: Image | BatchImage,
     b: Image | BatchImage,
-    dim: SpatialDim | None = None,
     **kwargs,
     ) -> float | List[float]:
-    return compute_channel_or_spatial_metrics(__spatial_mse, [a, b], dim=dim, **kwargs)
+    return compute_channel_or_spatial_metrics(__spatial_mse, [a, b], **kwargs)
 
-@bubble_args(__spatial_ncc)
+@bubble_kwargs(
+    compute_channel_or_spatial_metrics,
+    __spatial_ncc,
+)
 def ncc(
     a: Image | BatchImage,
     b: Image | BatchImage,
-    dim: SpatialDim | None = None,
     **kwargs,
     ) -> float | List[float]:
-    return compute_channel_or_spatial_metrics(__spatial_ncc, [a, b], dim=dim, **kwargs)
+    return compute_channel_or_spatial_metrics(__spatial_ncc, [a, b], **kwargs)
 
-@bubble_args(__spatial_ssim)
+@bubble_kwargs(
+    compute_channel_or_spatial_metrics,
+    __spatial_ssim,
+)
 def ssim(
     a: Image | BatchImage,
     b: Image | BatchImage,
-    dim: SpatialDim | None = None,
+    **kwargs,
     ) -> float | List[float]:
-    return compute_channel_or_spatial_metrics(__spatial_ssim, [a, b], dim=dim)
+    return compute_channel_or_spatial_metrics(__spatial_ssim, [a, b], **kwargs)
 
 def tre(
     a: Point | Points | Landmarks,
@@ -317,7 +335,10 @@ def tre(
 
     return result
 
-@bubble_args(__spatial_cnr)
+@bubble_kwargs(
+    compute_channel_or_spatial_metrics,
+    __spatial_cnr,
+)
 def cnr(
     image: Image | BatchImage,
     *args,

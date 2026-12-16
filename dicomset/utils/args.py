@@ -10,7 +10,7 @@ import textwrap
 from typing import Any, Callable, Dict, List, Literal, Tuple, TYPE_CHECKING
 
 from ..typing import DiskLandmarkID, DiskRegionID, FilePath, ID, LandmarkID, LandmarkList, RegionID, RegionList
-from .python import isinstance_generic, version
+from .python import isinstance_generic
 if TYPE_CHECKING:
     from ..struct_map import StructMap
 
@@ -33,35 +33,6 @@ def arg_default(
         return default
     else:
         return return_arg if return_arg is not None else arg
-
-class CallVisitor(ast.NodeVisitor):
-    def __init__(
-        self,
-        inner_fn: Callable):
-        self.__inner_fn = inner_fn
-        self.__args = []
-        self.__kwargs = []
-    
-    @property
-    def args(self) -> List[str]:
-        return self.__args
-        
-    @property
-    def kwargs(self) -> List[str]:
-        return self.__kwargs
-
-    def visit_Call(self, node):
-        if isinstance(node.func, ast.Name) and node.func.id == self.__inner_fn.__name__:
-            for a in node.args:
-                if isinstance(a, ast.Starred):
-                    self.__args.append('args')
-                else:
-                    self.__args.append(ast.unparse(a))
-            for k in node.keywords:
-                if k.arg is None:
-                    self.__kwargs.append('kwargs')
-                else:
-                    self.__kwargs.append(k.arg)
 
 def alias_kwargs(
     *aliases: Tuple[str | Tuple[str, ...], str],
@@ -140,63 +111,107 @@ def assert_3d(
     ) -> None:
     assert data.ndim == 3, message
 
-def bubble_args(*inner_fns: Callable) -> Callable:
-    if not version(gte='3.9'):
-        # Ast unparse is not available in Python < 3.9.
-        return lambda f: f
+def bubble_kwargs(*inner_fns: Callable) -> Callable:
+    """Expose keyword options from the named functions in the forwarding chain.
 
-    def change_outer_fn_sig(outer_fn: Callable) -> Any:
-        # Load params.
-        outer_sig = inspect.signature(outer_fn)
-        outer_params = dict(outer_sig.parameters)
-        outer_params_args = dict((k, v) for k, v in outer_params.items() if v.default is inspect.Parameter.empty)
-        outer_params_kwargs = dict((k, v) for k, v in outer_params.items() if v.default is not inspect.Parameter.empty)
+    The forwarding chain must use named functions and pass the function's
+    keyword dictionary directly via **kwargs. Callback functions may be passed
+    as named arguments. The resulting signature is for introspection only.
+    """
+    targets = tuple(inspect.unwrap(fn) for fn in inner_fns)
 
-        # Bubble some args from the inner function up to the outer function signature.
-        bubbled_args = {}
-        bubbled_kwargs = {}
-        for f in inner_fns:
-            inner_params = dict(inspect.signature(f).parameters)
-            inner_args, inner_kwargs = get_inner_args(outer_fn, f)
-            inner_params_args = dict((k, v) for k, v in inner_params.items() if v.default is inspect.Parameter.empty)
-            inner_params_kwargs = dict((k, v) for k, v in inner_params.items() if v.default is not inspect.Parameter.empty)
-            if 'args' in outer_params and 'args' in inner_args:
-                for k, v in inner_params_args.items():
-                    if k not in inner_args:  # I.e. not already passed by inner call.
-                        bubbled_args[k] = v
-            if 'kwargs' in outer_params and 'kwargs' in inner_kwargs:
-                for k, v in inner_params_kwargs.items():
-                    if k not in inner_kwargs:  # I.e. not already passed by inner call.
-                        bubbled_kwargs[k] = v
-                    
-        # Create final signature.
-        outer_params_args = dict((k, v) for k, v in outer_params_args.items() if k not in ['args', 'kwargs'])
-        args = {}
-        args = args | outer_params_args
-        args = args | bubbled_args
-        kwargs = {}
-        kwargs = kwargs | outer_params_kwargs
-        kwargs = kwargs | bubbled_kwargs
-        # Sort alphabetically, but keyword-only params must be last.
-        kw_only_kwargs = dict(sorted((k, v) for k, v in kwargs.items() if v.kind is inspect.Parameter.KEYWORD_ONLY))
-        other_kwargs = dict(sorted((k, v) for k, v in kwargs.items() if v.kind is not inspect.Parameter.KEYWORD_ONLY))
-        kwargs = other_kwargs | kw_only_kwargs
-        params = args | kwargs
-        
-        outer_fn.__signature__ = outer_sig.replace(parameters=params.values())
+    def resolve(node: ast.AST, namespace: Dict[str, Any]) -> Any:
+        if isinstance(node, ast.Name):
+            return namespace.get(node.id)
+        if isinstance(node, ast.Attribute):
+            owner = resolve(node.value, namespace)
+            if owner is not None:
+                return inspect.getattr_static(owner, node.attr, None)
+        return None
+
+    def discover(
+        fn: Callable,
+        bindings: Dict[str, Any],
+        blocked: set,
+        visited: set,
+        ) -> Tuple[bool, Dict[str, inspect.Parameter]]:
+        fn = inspect.unwrap(fn)
+        if not inspect.isfunction(fn):
+            return False, {}
+        visit_key = (fn, tuple(sorted((name, value) for name, value in bindings.items() if inspect.isfunction(value))))
+        if visit_key in visited:
+            return False, {}
+        signature = getattr(fn, '__bubble_kwargs_signature__', None)
+        if signature is None:
+            signature = inspect.signature(fn, follow_wrapped=False)
+        options = {
+            name: param.replace(kind=inspect.Parameter.KEYWORD_ONLY)
+            for name, param in signature.parameters.items()
+            if (param.kind == inspect.Parameter.KEYWORD_ONLY or (
+                param.kind == inspect.Parameter.POSITIONAL_OR_KEYWORD
+                and param.default is not inspect.Parameter.empty
+            ))
+            and name not in blocked
+        } if fn in targets else {}
+
+        kwargs_name = next((p.name for p in signature.parameters.values() if p.kind == inspect.Parameter.VAR_KEYWORD), None)
+        if kwargs_name is None:
+            return fn in targets, options
+        namespace = dict(fn.__globals__)
+        namespace.update(inspect.getclosurevars(fn).nonlocals)
+        namespace.update(bindings)
+        tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+        found = fn in targets
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or not any(
+                keyword.arg is None and isinstance(keyword.value, ast.Name) and keyword.value.id == kwargs_name
+                for keyword in node.keywords
+            ):
+                continue
+            callee = resolve(node.func, namespace)
+            if not inspect.isfunction(callee):
+                continue
+            unwrapped_callee = inspect.unwrap(callee)
+            callee_sig = getattr(unwrapped_callee, '__bubble_kwargs_signature__', None)
+            if callee_sig is None:
+                callee_sig = inspect.signature(unwrapped_callee, follow_wrapped=False)
+            positional = [
+                p.name for p in callee_sig.parameters.values()
+                if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+            ]
+            bound = {}
+            for name, arg in zip(positional, node.args):
+                if isinstance(arg, ast.Starred):
+                    break
+                bound[name] = arg
+            bound.update((kw.arg, kw.value) for kw in node.keywords if kw.arg is not None)
+            child_bindings = {name: resolve(value, namespace) for name, value in bound.items()}
+            consumed = {
+                name for name, param in signature.parameters.items()
+                if param.kind not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+            }
+            child_found, child_options = discover(
+                callee, child_bindings, blocked | consumed | set(bound), visited | {visit_key}
+            )
+            if child_found:
+                found = True
+                for name, param in child_options.items():
+                    options.setdefault(name, param)
+        return found, options
+
+    def decorate(outer_fn: Callable) -> Callable:
+        signature = inspect.signature(outer_fn)
+        _, options = discover(outer_fn, {}, set(), set())
+        params = list(signature.parameters.values())
+        existing = set(signature.parameters)
+        bubbled = [options[name] for name in sorted(options) if name not in existing]
+        kwargs_index = next((i for i, p in enumerate(params) if p.kind == inspect.Parameter.VAR_KEYWORD), len(params))
+        params[kwargs_index:kwargs_index] = bubbled
+        outer_fn.__bubble_kwargs_signature__ = signature
+        outer_fn.__signature__ = signature.replace(parameters=params)
         return outer_fn
 
-    return change_outer_fn_sig
-
-def get_inner_args(
-    outer_fn: Callable,
-    inner_fn: Callable,
-    ) -> Tuple[List[str], List[str]]:
-    source = textwrap.dedent(inspect.getsource(outer_fn))
-    tree = ast.parse(source)
-    visitor = CallVisitor(inner_fn)
-    visitor.visit(tree)
-    return visitor.args, visitor.kwargs
+    return decorate
 
 # Can't move this to StructMap because we don't want literal='all' behaviour in there.
 @alias_kwargs(

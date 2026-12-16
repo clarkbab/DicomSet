@@ -5,7 +5,7 @@ import torch
 from typing import Callable, List, Tuple
 
 from ..typing import AffineMatrix, BatchChannelImage, BatchImage, BatchLabelImage, Box, Direction, Image, LabelImage, Landmark, Landmarks, Number, Orientation, Pixel, Point, Points, Size, Spacing, SpatialDim, Voxel
-from .args import alias_kwargs, arg_to_list
+from .args import alias_kwargs, arg_to_list, bubble_kwargs
 from .assertions import assert_image, assert_orientation
 from .conversion import to_numpy, to_tensor, to_tuple
 from .landmarks import landmarks_to_points, points_to_landmarks
@@ -78,16 +78,6 @@ def assert_box_width(
         width = box[1, i] - box[0, i]
         if width <= 0:
             raise ValueError(f"Box width must be positive, got '{box}'.")
-
-@alias_kwargs(
-    ('d', 'dim'),
-)
-def centre_of_mass(
-    data: Image | LabelImage | BatchImage | BatchLabelImage,
-    dim: SpatialDim | None = None,
-    **kwargs,
-    ) -> Point | Pixel | Voxel | List[Point | Pixel | Voxel | None] | None:
-    return compute_channel_or_spatial_geometry(__spatial_centre_of_mass, data, dim=dim, **kwargs)
 
 @alias_kwargs(
     ('a', 'affine'),
@@ -276,76 +266,6 @@ def create_affine(
     affine[:dim, :dim] = np.asarray(direction) * np.asarray(spacing)
     affine[:dim, dim] = origin
     return affine
-
-@alias_kwargs(
-    ('d', 'dim'),
-)
-def diameter(
-    data: LabelImage | BatchLabelImage,
-    dim: SpatialDim | None = None,
-    **kwargs,
-    ) -> float | List[float]:
-    return compute_channel_or_spatial_geometry(__spatial_diameter, data, dim=dim, **kwargs)
-
-@alias_kwargs(
-    ('d', 'dim'),
-)
-def foreground_fov(
-    data: LabelImage | BatchLabelImage,
-    dim: SpatialDim | None = None,
-    **kwargs,
-    ) -> Box | List[Box | None] | None:
-    return compute_channel_or_spatial_geometry(__spatial_foreground_fov, data, dim=dim, **kwargs)
-
-@alias_kwargs(
-    ('d', 'dim'),
-)
-def foreground_fov_centre(
-    data: LabelImage | BatchLabelImage,
-    dim: SpatialDim | None = None,
-    **kwargs,
-    ) -> Point | Pixel | Voxel | List[Point | Pixel | Voxel | None] | None:
-    return compute_channel_or_spatial_geometry(__spatial_foreground_fov_centre, data, dim=dim, **kwargs)
-
-@alias_kwargs(
-    ('d', 'dim'),
-)
-def foreground_fov_width(
-    data: LabelImage | BatchLabelImage,
-    dim: SpatialDim | None = None,
-    **kwargs,
-    ) -> Size | List[Size | None] | None:
-    return compute_channel_or_spatial_geometry(__spatial_foreground_fov_width, data, dim=dim, **kwargs)
-
-def fov(
-    size: Size,
-    **kwargs,
-    ) -> Box:
-    return __spatial_fov(size, **kwargs)
-
-def fov_centre(
-    size: Size,
-    **kwargs,
-    ) -> Point | Pixel | Voxel:
-    return __spatial_fov_centre(size, **kwargs)
-
-# Transforms every corner of a voxel-space box through 'affine' and takes the axis-aligned
-# bounds of the transformed corners - handles rotated affines correctly.
-def fov_width(
-    size: Size,
-    **kwargs,
-    ) -> Size:
-    return __spatial_fov_width(size, **kwargs)
-
-@alias_kwargs(
-    ('d', 'dim'),
-)
-def volume(
-    data: LabelImage | BatchLabelImage,
-    dim: SpatialDim | None = None,
-    **kwargs,
-    ) -> float | List[float]:
-    return compute_channel_or_spatial_geometry(__spatial_volume, data, dim=dim, **kwargs)
 
 @alias_kwargs(
     ('a', 'affine'),
@@ -553,6 +473,115 @@ def __spatial_volume(
         voxel_volume = 1
     volume = label.sum() * voxel_volume
     return float(volume)
+
+@alias_kwargs(
+    ('d', 'dim'),
+)
+@bubble_kwargs(
+    compute_channel_or_spatial_geometry,
+    __spatial_centre_of_mass,
+)
+def centre_of_mass(
+    data: Image | LabelImage | BatchImage | BatchLabelImage,
+    dim: SpatialDim | None = None,
+    **kwargs,
+    ) -> Point | Pixel | Voxel | List[Point | Pixel | Voxel | None] | None:
+    return compute_channel_or_spatial_geometry(__spatial_centre_of_mass, data, dim=dim, **kwargs)
+
+@alias_kwargs(
+    ('d', 'dim'),
+)
+@bubble_kwargs(
+    compute_channel_or_spatial_geometry,
+    __spatial_diameter,
+)
+def diameter(
+    data: LabelImage | BatchLabelImage,
+    dim: SpatialDim | None = None,
+    **kwargs,
+    ) -> float | List[float]:
+    return compute_channel_or_spatial_geometry(__spatial_diameter, data, dim=dim, **kwargs)
+
+@alias_kwargs(
+    ('d', 'dim'),
+)
+@bubble_kwargs(
+    compute_channel_or_spatial_geometry,
+    __spatial_foreground_fov,
+)
+def foreground_fov(
+    data: LabelImage | BatchLabelImage,
+    dim: SpatialDim | None = None,
+    **kwargs,
+    ) -> Box | List[Box | None] | None:
+    return compute_channel_or_spatial_geometry(__spatial_foreground_fov, data, dim=dim, **kwargs)
+
+@alias_kwargs(
+    ('d', 'dim'),
+)
+@bubble_kwargs(
+    compute_channel_or_spatial_geometry,
+    __spatial_foreground_fov_centre,
+)
+def foreground_fov_centre(
+    data: LabelImage | BatchLabelImage,
+    dim: SpatialDim | None = None,
+    **kwargs,
+    ) -> Point | Pixel | Voxel | List[Point | Pixel | Voxel | None] | None:
+    return compute_channel_or_spatial_geometry(__spatial_foreground_fov_centre, data, dim=dim, **kwargs)
+
+@alias_kwargs(
+    ('d', 'dim'),
+)
+@bubble_kwargs(
+    compute_channel_or_spatial_geometry,
+    __spatial_foreground_fov_width,
+    __spatial_foreground_fov,
+)
+def foreground_fov_width(
+    data: LabelImage | BatchLabelImage,
+    dim: SpatialDim | None = None,
+    **kwargs,
+    ) -> Size | List[Size | None] | None:
+    return compute_channel_or_spatial_geometry(__spatial_foreground_fov_width, data, dim=dim, **kwargs)
+
+@bubble_kwargs(__spatial_fov)
+def fov(
+    size: Size,
+    **kwargs,
+    ) -> Box:
+    return __spatial_fov(size, **kwargs)
+
+@bubble_kwargs(__spatial_fov_centre)
+def fov_centre(
+    size: Size,
+    **kwargs,
+    ) -> Point | Pixel | Voxel:
+    return __spatial_fov_centre(size, **kwargs)
+
+@bubble_kwargs(
+    __spatial_fov_width,
+    __spatial_fov,
+)
+def fov_width(
+    size: Size,
+    **kwargs,
+    ) -> Size:
+    return __spatial_fov_width(size, **kwargs)
+
+@alias_kwargs(
+    ('d', 'dim'),
+)
+@bubble_kwargs(
+    compute_channel_or_spatial_geometry,
+    __spatial_volume,
+)
+def volume(
+    data: LabelImage | BatchLabelImage,
+    dim: SpatialDim | None = None,
+    **kwargs,
+    ) -> float | List[float]:
+    return compute_channel_or_spatial_geometry(__spatial_volume, data, dim=dim, **kwargs)
 
 @alias_kwargs(
     ('a', 'affine'),

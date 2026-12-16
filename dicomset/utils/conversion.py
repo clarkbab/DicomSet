@@ -6,7 +6,7 @@ import torch
 from typing import List, Tuple
 
 from ..typing import Number
-from .args import bubble_args
+from .args import bubble_kwargs
 
 # TODO:
 # Only import torch when required, i.e. if one of the inputs is a torch.Tensor
@@ -53,7 +53,7 @@ def to_numpy(
     else:
         return data
 
-@bubble_args(to_numpy)
+@bubble_kwargs(to_numpy)
 def to_list(
     data: bool | Number | str | List[bool | Number | str] | np.ndarray,
     **kwargs,
@@ -95,7 +95,7 @@ def to_tensor(
         return data
 
 # SimpleITK handles 2-4D images.
-@bubble_args(to_numpy)
+@bubble_kwargs(to_numpy)
 def to_tuple(
     data: bool | Number | str | List[bool | Number | str] | np.ndarray,
     dp: int | None = None,

@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     import SimpleITK as sitk
 
 from ..typing import AffineMatrix, AffineMatrix1D, BatchChannelImage, BatchChannelLabelImage, BatchImage, BatchLabelImage, BatchLabelImage, Box, ChannelImage, ChannelSignal, Image, LabelImage, LabelImage, Landmark, Landmarks, Number, Point, Points, Signal, SignalBox, SignalSize, Size, Spacing, SpatialDim
-from .args import alias_kwargs, arg_to_list, bubble_args
+from .args import alias_kwargs, arg_to_list, bubble_kwargs
 from .conversion import to_numpy, to_tensor
 from .geometry import affine_direction, affine_origin, affine_spacing, assert_box_width, create_affine, fov, to_image_coords, to_world_coords
 from .landmarks import landmarks_to_points, replace_points
@@ -505,16 +505,6 @@ def __spatial_standardise(
         data = to_numpy(data)
     return data
 
-# Transposes spatial coordinates, whilst maintaining initial batch/channel dimensions.
-@bubble_args(__spatial_centre_crop)
-def centre_crop(
-    data: BatchImage | Image | Signal | ChannelSignal | pd.Series | pd.DataFrame,
-    *args,
-    **kwargs,
-    ) -> BatchImage | Image | Signal | ChannelSignal:
-    """Crop a centred interval for signals; use dim=1 for channel signals."""
-    return compute_channel_or_spatial_transforms(__spatial_centre_crop, data, *args, allow_signal=True, **kwargs)
-
 @alias_kwargs(
     ('a', 'affine'),
 )
@@ -626,17 +616,26 @@ def compute_channel_or_spatial_transforms(
     else:
         raise ValueError(f"Transform function '{transform_fn.__name__}' expects array of spatial dimension 2 or 3, with optional batch dimension. Got array of shape '{data.shape}' with inferred spatial dimension {data.ndim}. Specify 'dim' to override inference.")        
 
-@bubble_args(__spatial_crop)
+@bubble_kwargs(
+    compute_channel_or_spatial_transforms,
+    __spatial_centre_crop,
+)
+def centre_crop(
+    data: BatchImage | Image | Signal | ChannelSignal | pd.Series | pd.DataFrame,
+    *args,
+    **kwargs,
+    ) -> BatchImage | Image | Signal | ChannelSignal:
+    return compute_channel_or_spatial_transforms(__spatial_centre_crop, data, *args, allow_signal=True, **kwargs)
+
+@bubble_kwargs(
+    compute_channel_or_spatial_transforms,
+    __spatial_crop,
+)
 def crop(
     data: BatchImage | Image | Signal | ChannelSignal | pd.Series | pd.DataFrame,
     *args,
     **kwargs,
     ) -> BatchImage | Image | Signal | ChannelSignal:
-    """Crop using a half-open (2, 1) signal box; use dim=1 for channels.
-
-    With a 2x2 signal affine, the box is in coordinate units; otherwise it is
-    in sample indices. The caller must update the signal's origin after cropping.
-    """
     return compute_channel_or_spatial_transforms(__spatial_crop, data, *args, allow_signal=True, **kwargs)
 
 # To/from sitk image need to be here for circular import reasons (spatial transpose).
@@ -656,13 +655,15 @@ def crop_affine(
 # in world coordinates and plotting code should just accept the new affine after
 # cropping to correctly place points.
 # With no affine, point values should change to reflect the new image coordinates.
-@bubble_args(__spatial_crop_or_pad)
+@bubble_kwargs(
+    compute_channel_or_spatial_transforms,
+    __spatial_crop_or_pad,
+)
 def crop_or_pad(
     data: BatchImage | Image | Signal | ChannelSignal | pd.Series | pd.DataFrame,
     *args,
     **kwargs,
     ) -> BatchImage | Image | Signal | ChannelSignal:
-    """Crop or pad a signal using a (2, 1) half-open box."""
     return compute_channel_or_spatial_transforms(__spatial_crop_or_pad, data, *args, allow_signal=True, **kwargs)
 
 @alias_kwargs(
@@ -720,7 +721,10 @@ def from_sitk_image(
     affine = create_affine(spacing, origin, direction=direction)
     return data, affine
 
-@bubble_args(__spatial_hist_eq)
+@bubble_kwargs(
+    compute_channel_or_spatial_transforms,
+    __spatial_hist_eq,
+)
 def hist_eq(
     data: Image | BatchImage,
     **kwargs,
@@ -732,14 +736,20 @@ def hist_eq(
 # Better to keep loading and processing separate.
 # We do this for spatial_resample though and it is convenient there due
 # to all the input/output params...
-@bubble_args(__spatial_minmax)
+@bubble_kwargs(
+    compute_channel_or_spatial_transforms,
+    __spatial_minmax,
+)
 def minmax(
     data: Image | BatchImage | Signal | ChannelSignal | pd.Series | pd.DataFrame,
     **kwargs,
     ) -> Image | BatchImage | Signal | ChannelSignal:
     return compute_channel_or_spatial_transforms(__spatial_minmax, data, allow_signal=True, signal_combine_channels=True, **kwargs)
 
-@bubble_args(__spatial_one_hot_decode)
+@bubble_kwargs(
+    compute_channel_or_spatial_transforms,
+    __spatial_one_hot_decode,
+)
 def one_hot_decode(
     image: ChannelLabelImage | BatchChannelLabelImage,
     **kwargs,
@@ -747,14 +757,20 @@ def one_hot_decode(
     # Channels must be passed whole to the spatial transform.
     return compute_channel_or_spatial_transforms(__spatial_one_hot_decode, image, combine_channels=True, **kwargs)
 
-@bubble_args(__spatial_one_hot_encode)
+@bubble_kwargs(
+    compute_channel_or_spatial_transforms,
+    __spatial_one_hot_encode,
+)
 def one_hot_encode(
     image: LabelImage | BatchLabelImage,
     **kwargs,
     ) -> ChannelLabelImage | BatchChannelLabelImage:
     return compute_channel_or_spatial_transforms(__spatial_one_hot_encode, image, **kwargs)
 
-@bubble_args(__spatial_pad)
+@bubble_kwargs(
+    compute_channel_or_spatial_transforms,
+    __spatial_pad,
+)
 def pad(
     image: Image | Signal | ChannelSignal | pd.Series | pd.DataFrame,
     *args, 
@@ -766,7 +782,10 @@ def pad(
 @alias_kwargs(
     ('d', 'data'),
 )
-@bubble_args(__spatial_resample)
+@bubble_kwargs(
+    compute_channel_or_spatial_transforms,
+    __spatial_resample,
+)
 def resample(
     data: BatchImage | Image | None = None, 
     **kwargs,
@@ -791,7 +810,10 @@ def __resolve_box(
     box = np.where(np.isnan(box), size_fov, box)
     return box
 
-@bubble_args(__spatial_sample)
+@bubble_kwargs(
+    compute_channel_or_spatial_transforms,
+    __spatial_sample,
+)
 def sample(
     data: BatchImage | Image,
     *args,
@@ -818,7 +840,10 @@ def stack(
 # Handles 2/3D batch/channel/spatial images and passes them to the
 # spatial or channel transform. Channel is needed because some transforms
 # merge data across channels - e.g. minmax normalisation.
-@bubble_args(__spatial_standardise)
+@bubble_kwargs(
+    compute_channel_or_spatial_transforms,
+    __spatial_standardise,
+)
 def standardise(
     data: Image | BatchImage | Signal | ChannelSignal | pd.Series | pd.DataFrame,
     **kwargs,
@@ -872,7 +897,10 @@ def __spatial_window(
     return data
 
 # Intensity transform.
-@bubble_args(__spatial_window)
+@bubble_kwargs(
+    compute_channel_or_spatial_transforms,
+    __spatial_window,
+)
 def window(
     data: Image | BatchImage | Signal | ChannelSignal | pd.Series | pd.DataFrame,
     **kwargs,
@@ -965,6 +993,10 @@ def transform_points(
 
     return output
 
+@bubble_kwargs(
+    compute_channel_or_spatial_transforms,
+    __spatial_transpose,
+)
 def transpose(
     data: BatchChannelImage | BatchImage | Image,
     *args,
