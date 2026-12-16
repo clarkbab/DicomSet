@@ -182,6 +182,9 @@ def __spatial_ssim(
     return structural_similarity(a, b, data_range=im_range)
 
 # Should I return a list of floats for metrics or a numpy array?
+@alias_kwargs(
+    ('d', 'dim'),
+)
 def compute_channel_or_spatial_metrics(
     spatial_metric_fn: Callable,
     # Images that are batched together, e.g. [a, b] for dice or [image] for cnr.
@@ -212,6 +215,10 @@ def compute_channel_or_spatial_metrics(
     else:
         raise ValueError(f"Metric function '{spatial_metric_fn.__name__}' expects arrays of spatial dimension 2 or 3, with optional batch dimension. Got arrays of shape '{data[0].shape}' with inferred spatial dimension {data[0].ndim}. Specify 'dim' to override inference.")        
 
+@alias_kwargs(
+    ('a', 'affine'),
+    ('d', 'dim'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_metrics,
     __spatial_centroid_error,
@@ -223,6 +230,9 @@ def centroid_error(
     ) -> float | List[float]:
     return compute_channel_or_spatial_metrics(__spatial_centroid_error, [a, b], **kwargs)
 
+@alias_kwargs(
+    ('d', 'dim'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_metrics,
     __spatial_dice,
@@ -234,6 +244,11 @@ def dice(
     ) -> float | List[float]:
     return compute_channel_or_spatial_metrics(__spatial_dice, [a, b], **kwargs)
 
+@alias_kwargs(
+    ('a', 'affine'),
+    ('d', 'dim'),
+    ('t', 'tol'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_metrics,
     __spatial_distances,
@@ -245,6 +260,11 @@ def distances(
     ) -> Dict[str, float] | List[Dict[str, float]]:
     return compute_channel_or_spatial_metrics(__spatial_distances, [a, b], **kwargs)
 
+@alias_kwargs(
+    ('b', 'bins'),
+    ('d', 'dim'),
+    ('e', 'eps'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_metrics,
     __spatial_kll,
@@ -256,6 +276,9 @@ def kll(
     ) -> float | List[float]:
     return compute_channel_or_spatial_metrics(__spatial_kll, [a, b], **kwargs)
 
+@alias_kwargs(
+    ('d', 'dim'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_metrics,
     __spatial_mse,
@@ -267,6 +290,9 @@ def mse(
     ) -> float | List[float]:
     return compute_channel_or_spatial_metrics(__spatial_mse, [a, b], **kwargs)
 
+@alias_kwargs(
+    ('d', 'dim'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_metrics,
     __spatial_ncc,
@@ -278,6 +304,9 @@ def ncc(
     ) -> float | List[float]:
     return compute_channel_or_spatial_metrics(__spatial_ncc, [a, b], **kwargs)
 
+@alias_kwargs(
+    ('d', 'dim'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_metrics,
     __spatial_ssim,
@@ -335,6 +364,10 @@ def tre(
 
     return result
 
+@alias_kwargs(
+    ('a', 'affine'),
+    ('d', 'dim'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_metrics,
     __spatial_cnr,

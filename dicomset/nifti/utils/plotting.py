@@ -1,9 +1,14 @@
+from dicomset.utils._aliases import alias_kwargs
 from typing import Literal
 
 from ...typing import DatasetID, PatientID, SeriesID
 from ...utils.plotting import plot_volume
 from ..dataset import NiftiDataset
 
+@alias_kwargs(
+    (('s', 'series', 'series_ids'), 'series_id'),
+    ('sm', 'series_modality'),
+)
 def plot_patient(
     dataset: DatasetID,
     patient_id: PatientID,

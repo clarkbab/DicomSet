@@ -9,7 +9,7 @@ class RawDataset(Dataset):
         self,
         id: DatasetID,
         ) -> None:
-        self.__dirpath = os.path.join(config.dirs.datasets, 'raw', str(id))
+        self.__dirpath = os.path.join(config.datasets, 'raw', str(id))
         if not os.path.exists(self.__dirpath):
             raise ValueError(f"No raw dataset '{id}' found at path: {self.__dirpath}")
         super().__init__(id)

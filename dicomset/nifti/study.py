@@ -1,4 +1,5 @@
 from __future__ import annotations
+from dicomset.utils._aliases import alias_kwargs
 
 import os
 import pandas as pd
@@ -31,7 +32,7 @@ class NiftiStudy(IndexMixin, Study):
         struct_map: StructMap | None = None,
         ) -> None:
         super().__init__(dataset, patient, id, ct_from=ct_from, index=index, struct_map=struct_map)
-        self.__dirpath = os.path.join(config.dirs.datasets, 'nifti', self.__dataset.id, 'data', 'patients', self.__patient.id, self.__id)
+        self.__dirpath = os.path.join(config.datasets, 'nifti', self.__dataset.id, 'data', 'patients', self.__patient.id, self.__id)
         if not os.path.exists(self.__dirpath):
             raise ValueError(f"No nifti study '{self.__id}' found at path: {self.__dirpath}")
 
@@ -72,6 +73,9 @@ class NiftiStudy(IndexMixin, Study):
         ) -> bool:
         return id in self.list_series(modality)
 
+    @alias_kwargs(
+        (('s', 'series', 'series_ids'), 'series_id'),
+    )
     def list_series(
         self,
         modality: NiftiModality,

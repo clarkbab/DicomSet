@@ -1,3 +1,4 @@
+from dicomset.utils._aliases import alias_kwargs
 from mymi import logging
 import os
 import re
@@ -10,6 +11,9 @@ from ...utils.dicom import load_dicom
 from ...utils.io import assert_writeable, load_csv, save_csv
 from ..dataset import DicomDataset
 
+@alias_kwargs(
+    ('pr', 'pat_regexp'),
+)
 def get_new_pat_id(
     old_patient_id: PatientID,
     rename_fn: Union[Callable, Dict[str, str]],
@@ -25,6 +29,10 @@ def get_new_pat_id(
     else:
         return old_pat
 
+@alias_kwargs(
+    ('m', 'makeitso'),
+    ('pr', 'pat_regexp'),
+)
 def rename_dicom(
     filepath: FilePath,
     rename_fn: Union[Callable, Dict[str, str]],
@@ -44,6 +52,11 @@ def rename_dicom(
         dicom.PatientName = new_pat
         dicom.save_as(filepath)
 
+@alias_kwargs(
+    ('m', 'makeitso'),
+    ('pr', 'pat_regexp'),
+    (('p', 'pat', 'pat_id', 'patient', 'patients', 'patient_ids'), 'patient_id'),
+)
 def rename_patients(
     dataset: DatasetID,
     rename_fn: Optional[Callable],

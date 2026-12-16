@@ -532,6 +532,8 @@ def centre_crop_points(
 @alias_kwargs(
     ('cc', 'combine_channels'),
     ('d', 'dim'),
+    ('as', 'allow_signal'),
+    ('scc', 'signal_combine_channels'),
 )
 def compute_channel_or_spatial_transforms(
     transform_fn: Callable,
@@ -616,6 +618,12 @@ def compute_channel_or_spatial_transforms(
     else:
         raise ValueError(f"Transform function '{transform_fn.__name__}' expects array of spatial dimension 2 or 3, with optional batch dimension. Got array of shape '{data.shape}' with inferred spatial dimension {data.ndim}. Specify 'dim' to override inference.")        
 
+@alias_kwargs(
+    ('a', 'affine'),
+    ('cc', 'combine_channels'),
+    ('d', 'dim'),
+    ('scc', 'signal_combine_channels'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_transforms,
     __spatial_centre_crop,
@@ -627,6 +635,12 @@ def centre_crop(
     ) -> BatchImage | Image | Signal | ChannelSignal:
     return compute_channel_or_spatial_transforms(__spatial_centre_crop, data, *args, allow_signal=True, **kwargs)
 
+@alias_kwargs(
+    ('a', 'affine'),
+    ('cc', 'combine_channels'),
+    ('d', 'dim'),
+    ('scc', 'signal_combine_channels'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_transforms,
     __spatial_crop,
@@ -655,6 +669,13 @@ def crop_affine(
 # in world coordinates and plotting code should just accept the new affine after
 # cropping to correctly place points.
 # With no affine, point values should change to reflect the new image coordinates.
+@alias_kwargs(
+    ('a', 'affine'),
+    ('cc', 'combine_channels'),
+    ('d', 'dim'),
+    ('f', 'fill'),
+    ('scc', 'signal_combine_channels'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_transforms,
     __spatial_crop_or_pad,
@@ -721,6 +742,14 @@ def from_sitk_image(
     affine = create_affine(spacing, origin, direction=direction)
     return data, affine
 
+@alias_kwargs(
+    ('a', 'affine'),
+    ('as', 'allow_signal'),
+    ('b', 'box'),
+    ('cc', 'combine_channels'),
+    ('d', 'dim'),
+    ('scc', 'signal_combine_channels'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_transforms,
     __spatial_hist_eq,
@@ -736,6 +765,10 @@ def hist_eq(
 # Better to keep loading and processing separate.
 # We do this for spatial_resample though and it is convenient there due
 # to all the input/output params...
+@alias_kwargs(
+    ('cc', 'combine_channels'),
+    ('d', 'dim'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_transforms,
     __spatial_minmax,
@@ -746,6 +779,12 @@ def minmax(
     ) -> Image | BatchImage | Signal | ChannelSignal:
     return compute_channel_or_spatial_transforms(__spatial_minmax, data, allow_signal=True, signal_combine_channels=True, **kwargs)
 
+@alias_kwargs(
+    ('as', 'allow_signal'),
+    ('d', 'dim'),
+    ('o', 'overlap'),
+    ('scc', 'signal_combine_channels'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_transforms,
     __spatial_one_hot_decode,
@@ -757,6 +796,14 @@ def one_hot_decode(
     # Channels must be passed whole to the spatial transform.
     return compute_channel_or_spatial_transforms(__spatial_one_hot_decode, image, combine_channels=True, **kwargs)
 
+@alias_kwargs(
+    ('as', 'allow_signal'),
+    ('b', 'background'),
+    ('cc', 'combine_channels'),
+    ('d', 'dim'),
+    ('nc', 'n_classes'),
+    ('scc', 'signal_combine_channels'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_transforms,
     __spatial_one_hot_encode,
@@ -767,6 +814,13 @@ def one_hot_encode(
     ) -> ChannelLabelImage | BatchChannelLabelImage:
     return compute_channel_or_spatial_transforms(__spatial_one_hot_encode, image, **kwargs)
 
+@alias_kwargs(
+    ('a', 'affine'),
+    ('cc', 'combine_channels'),
+    ('d', 'dim'),
+    ('f', 'fill'),
+    ('scc', 'signal_combine_channels'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_transforms,
     __spatial_pad,
@@ -781,6 +835,17 @@ def pad(
 
 @alias_kwargs(
     ('d', 'data'),
+    ('a', 'affine'),
+    ('as', 'allow_signal'),
+    ('cc', 'combine_channels'),
+    ('f', 'fill'),
+    ('i', 'image'),
+    ('oa', 'output_affine'),
+    ('oi', 'output_image'),
+    ('os', 'output_size'),
+    ('rt', 'return_transform'),
+    ('scc', 'signal_combine_channels'),
+    ('t', 'transform'),
 )
 @bubble_kwargs(
     compute_channel_or_spatial_transforms,
@@ -810,6 +875,16 @@ def __resolve_box(
     box = np.where(np.isnan(box), size_fov, box)
     return box
 
+@alias_kwargs(
+    ('a', 'affine'),
+    ('as', 'allow_signal'),
+    ('cc', 'combine_channels'),
+    ('d', 'dim'),
+    ('f', 'fill'),
+    ('sc', 'sample_col'),
+    ('scc', 'signal_combine_channels'),
+    ('t', 'transform'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_transforms,
     __spatial_sample,
@@ -840,6 +915,14 @@ def stack(
 # Handles 2/3D batch/channel/spatial images and passes them to the
 # spatial or channel transform. Channel is needed because some transforms
 # merge data across channels - e.g. minmax normalisation.
+@alias_kwargs(
+    ('cc', 'combine_channels'),
+    ('dm', 'data_mean'),
+    ('ds', 'data_std'),
+    ('d', 'dim'),
+    ('m', 'mean'),
+    ('s', 'std'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_transforms,
     __spatial_standardise,
@@ -897,6 +980,13 @@ def __spatial_window(
     return data
 
 # Intensity transform.
+@alias_kwargs(
+    ('a', 'affine'),
+    ('b', 'box'),
+    ('cc', 'combine_channels'),
+    ('d', 'dim'),
+    ('r', 'range'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_transforms,
     __spatial_window,
@@ -993,6 +1083,12 @@ def transform_points(
 
     return output
 
+@alias_kwargs(
+    ('as', 'allow_signal'),
+    ('cc', 'combine_channels'),
+    ('d', 'dim'),
+    ('scc', 'signal_combine_channels'),
+)
 @bubble_kwargs(
     compute_channel_or_spatial_transforms,
     __spatial_transpose,

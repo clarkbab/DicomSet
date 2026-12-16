@@ -28,7 +28,7 @@ class NiftiPatient(IndexMixin, Patient):
         struct_map: StructMap | None = None,
         ) -> None:
         super().__init__(dataset, id, ct_from=ct_from, index=index, struct_map=struct_map)
-        self.__dirpath = os.path.join(config.dirs.datasets, 'nifti', self.__dataset.id, 'data', 'patients', self.__id)
+        self.__dirpath = os.path.join(config.datasets, 'nifti', self.__dataset.id, 'data', 'patients', self.__id)
         if not os.path.exists(self.__dirpath):
             raise ValueError(f"No nifti patient '{self.__id}' found at path: {self.__dirpath}")
 
@@ -49,6 +49,7 @@ class NiftiPatient(IndexMixin, Patient):
 
     @alias_kwargs(
         (('s', 'study_id'), 'study_ids'),
+        ('a', 'any'),
     )
     def has_study(
         self,
@@ -63,6 +64,7 @@ class NiftiPatient(IndexMixin, Patient):
 
     @alias_kwargs(
         (('s', 'study_id'), 'study_ids'),
+        (('study', 'studies'), 'study_ids'),
     )
     def list_studies(
         self,

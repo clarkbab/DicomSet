@@ -20,7 +20,7 @@ class NiftiDataset(IndexMixin, Dataset):
         self,
         id: DatasetID,
         ) -> None:
-        self.__dirpath = os.path.join(config.dirs.datasets, 'nifti', str(id))
+        self.__dirpath = os.path.join(config.datasets, 'nifti', str(id))
         if not os.path.exists(self.__dirpath):
             raise ValueError(f"No nifti dataset '{id}' found at path: {self.__dirpath}")
         ct_from = None
@@ -39,6 +39,10 @@ class NiftiDataset(IndexMixin, Dataset):
         assert len(ds) == 1
         return DicomDataset(ds[0])
 
+    @alias_kwargs(
+        ('a', 'all'),
+        (('p', 'pat', 'pat_id', 'patient', 'patients', 'patient_ids'), 'patient_id'),
+    )
     def has_patient(
         self,
         patient_id: PatientID | List[PatientID] | Literal['all'] = 'all',
@@ -65,6 +69,8 @@ class NiftiDataset(IndexMixin, Dataset):
         (('g', 'group', 'group_id'), 'group_ids'),
         (('p', 'pat', 'pats', 'patient', 'patients', 'pat_id', 'pat_ids', 'patient_id'), 'patient_ids'),
         (('r', 'region', 'regions', 'region_id'), 'region_ids'),
+        ('e', 'exclude'),
+        ('groups', 'group_ids'),
     )
     @ensure_loaded(
         ('__groups', '__load_groups'),
@@ -163,6 +169,7 @@ class NiftiDataset(IndexMixin, Dataset):
 
     @alias_kwargs(
         (('r', 'region', 'regions', 'region_id'), 'region_ids'),
+        (('p', 'pat', 'pat_id', 'patient', 'patients', 'patient_ids'), 'patient_id'),
     )
     def list_regions(
         self,
@@ -225,6 +232,10 @@ class NiftiDataset(IndexMixin, Dataset):
     def n_patients(self) -> int:
         return len(self.list_patients())
 
+    @alias_kwargs(
+        (('g', 'group', 'groups', 'group_ids'), 'group_id'),
+        ('i', 'id'),
+    )
     @ensure_loaded(
         ('__groups', '__load_groups'),
         ('__index', '__load_index'),

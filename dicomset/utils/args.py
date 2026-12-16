@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import ast
 from dicomset import config
-from functools import wraps
 import inspect
 import numpy as np
 import os
@@ -10,6 +9,7 @@ import textwrap
 from typing import Any, Callable, Dict, List, Literal, Tuple, TYPE_CHECKING
 
 from ..typing import DiskLandmarkID, DiskRegionID, FilePath, ID, LandmarkID, LandmarkList, RegionID, RegionList
+from ._aliases import alias_kwargs
 from .python import isinstance_generic
 if TYPE_CHECKING:
     from ..struct_map import StructMap
@@ -34,26 +34,12 @@ def arg_default(
     else:
         return return_arg if return_arg is not None else arg
 
-def alias_kwargs(
-    *aliases: Tuple[str | Tuple[str, ...], str],
-    ) -> Callable:
-    alias_map = {}
-    for shortcuts, full_name in aliases:
-        if isinstance(shortcuts, str):
-            shortcuts = (shortcuts,)
-        for shortcut in shortcuts:
-            alias_map[shortcut] = full_name
-
-    def decorator(func):
-        @wraps(func)
-        def wrapper(*args, **kwargs):
-            for shortcut, full_name in alias_map.items():
-                if shortcut in kwargs:
-                    kwargs[full_name] = kwargs.pop(shortcut)
-            return func(*args, **kwargs)
-        return wrapper
-    return decorator
-
+@alias_kwargs(
+    ('b', 'broadcast'),
+    ('l', 'literals'),
+    ('ot', 'out_type'),
+    ('rm', 'return_matched'),
+)
 def arg_to_list(
     arg: Any | None,
     types: Any | List[Any],     # Check if 'arg' matches any of these types.
@@ -98,6 +84,9 @@ def arg_to_list(
         return arg, matched
     return arg
 
+@alias_kwargs(
+    ('m', 'message'),
+)
 def assert_2d(
     data: np.ndarray,
     message: str = "Data must be 2D.",
@@ -105,6 +94,9 @@ def assert_2d(
     assert data.ndim == 2, message
 
 # Expands an arg to the required length based on 'dim'.
+@alias_kwargs(
+    ('m', 'message'),
+)
 def assert_3d(
     data: np.ndarray,
     message: str = "Data must be 3D.",
@@ -217,6 +209,7 @@ def bubble_kwargs(*inner_fns: Callable) -> Callable:
 @alias_kwargs(
     (('dl', 'disk_landmark', 'disk_landmarks', 'disk_landmark_id'), 'disk_landmark_ids'),
     (('l', 'landmark', 'landmarks', 'landmark_id'), 'landmark_ids'),
+    ('sm', 'struct_map'),
 )
 def landmarks_to_list(
     landmark_ids: LandmarkID | LandmarkList | List[LandmarkID | LandmarkList] | Literal['all'],
@@ -233,6 +226,8 @@ def landmarks_to_list(
 @alias_kwargs(
     (('dr', 'disk_region', 'disk_regions', 'disk_region_id'), 'disk_region_ids'),
     (('r', 'region', 'regions', 'region_ids'), 'region_ids'),
+    ('sr', 'sort_regions'),
+    ('sm', 'struct_map'),
 )
 def regions_to_list(
     region_ids: RegionID | RegionList | List[RegionID | RegionList] | Literal['all'],
@@ -255,15 +250,18 @@ def resolve_filepath(filepath: FilePath) -> FilePath:
     datasets_options = ['d', 'dataset', 'datasets']
     for d in datasets_options:
         if filepath.startswith(f"{d}:"):
-            filepath = os.path.join(config.dirs.datasets, filepath[len(d) + 1:])
+            filepath = os.path.join(config.datasets, filepath[len(d) + 1:])
             return filepath
     files_options = ['f', 'file', 'files']
     for f in files_options:
         if filepath.startswith(f"{f}:"):
-            filepath = os.path.join(config.dirs.files, filepath[len(f) + 1:])
+            filepath = os.path.join(config.files, filepath[len(f) + 1:])
             return filepath
     return filepath
 
+@alias_kwargs(
+    ('ar', 'allow_range'),
+)
 def resolve_id(
     id: ID | int,
     all_ids: List[ID] | Callable[[], List[ID]],

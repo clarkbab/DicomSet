@@ -1,3 +1,4 @@
+from dicomset.utils._aliases import alias_kwargs
 from collections.abc import Sequence as CSequence
 import functools
 import sys
@@ -160,6 +161,9 @@ def sort_lists(
 def unzip(zipped):
     return tuple(map(tuple, zip(*zipped)))
 
+@alias_kwargs(
+    ('g', 'gte'),
+)
 def version(
     gte: str | None = None,
     ) -> Tuple[int, int, int] | bool:
@@ -179,6 +183,9 @@ def version(
     version = (info.major, info.minor, info.micro)
     return version
 
+@alias_kwargs(
+    ('m', 'message'),
+)
 def with_makeitso(
     makeitso: bool,
     f: Callable,

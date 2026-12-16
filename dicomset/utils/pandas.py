@@ -1,7 +1,11 @@
+from dicomset.utils._aliases import alias_kwargs
 import numpy as np
 import pandas as pd
 from typing import Dict, List
 
+@alias_kwargs(
+    ('i', 'index'),
+)
 def append_row(
     df: pd.DataFrame,
     data: Dict[str, int | float | str],

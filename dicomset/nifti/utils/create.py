@@ -1,4 +1,5 @@
 from __future__ import annotations
+from dicomset.utils._aliases import alias_kwargs
 
 import os
 import pandas as pd
@@ -59,11 +60,14 @@ def create_ct(
     filepath = os.path.join(set.path, 'data', 'patients', patient_id, study_id, 'ct', f'{series_id}.nii.gz')
     save_nifti(data, affine, filepath)
 
+@alias_kwargs(
+    ('r', 'recreate'),
+)
 def create_dataset(
     dataset_id: DatasetID,
     recreate: bool = False,
     ) -> NiftiDataset:
-    ds_path = os.path.join(config.dirs.datasets, 'nifti', dataset_id)
+    ds_path = os.path.join(config.datasets, 'nifti', dataset_id)
     if os.path.exists(ds_path):
         if recreate:
             shutil.rmtree(ds_path)
@@ -102,6 +106,13 @@ def create_region(
     filepath = os.path.join(set.path, 'data', 'patients', patient_id, study_id, 'regions', series_id, f'{region_id}.nii.gz')
     save_nifti(data, affine, filepath)
 
+@alias_kwargs(
+    (('fss', 'fixed_series', 'fixed_series_ids'), 'fixed_series_id'),
+    (('fs', 'fixed_study', 'fixed_studies', 'fixed_study_ids'), 'fixed_study_id'),
+    (('mp', 'moving_pat', 'moving_pat_id', 'moving_patient', 'moving_patients', 'moving_patient_ids'), 'moving_patient_id'),
+    (('mss', 'moving_series', 'moving_series_ids'), 'moving_series_id'),
+    (('ms', 'moving_study', 'moving_studies', 'moving_study_ids'), 'moving_study_id'),
+)
 def create_registration_moved_image(
     dataset: DatasetID,
     fixed_patient_id: PatientID,
@@ -120,6 +131,13 @@ def create_registration_moved_image(
     filepath = os.path.join(set.path, 'data', 'predictions', 'registration', 'patients', fixed_patient_id, fixed_study_id, fixed_series_id, moving_patient_id, moving_study_id, moving_series_id, modality, f'{model}.nii.gz')
     save_nifti(data, affine, filepath)
 
+@alias_kwargs(
+    (('fss', 'fixed_series', 'fixed_series_ids'), 'fixed_series_id'),
+    (('fs', 'fixed_study', 'fixed_studies', 'fixed_study_ids'), 'fixed_study_id'),
+    (('mp', 'moving_pat', 'moving_pat_id', 'moving_patient', 'moving_patients', 'moving_patient_ids'), 'moving_patient_id'),
+    (('mss', 'moving_series', 'moving_series_ids'), 'moving_series_id'),
+    (('ms', 'moving_study', 'moving_studies', 'moving_study_ids'), 'moving_study_id'),
+)
 def create_registration_moved_landmarks(
     dataset: DatasetID,
     fixed_patient_id: PatientID,
@@ -136,6 +154,13 @@ def create_registration_moved_landmarks(
     filepath = os.path.join(set.path, 'data', 'predictions', 'registration', 'patients', fixed_patient_id, fixed_study_id, fixed_series_id, moving_patient_id, moving_study_id, moving_series_id, 'landmarks', f'{model}.csv')
     save_csv(data, filepath)
 
+@alias_kwargs(
+    (('fss', 'fixed_series', 'fixed_series_ids'), 'fixed_series_id'),
+    (('fs', 'fixed_study', 'fixed_studies', 'fixed_study_ids'), 'fixed_study_id'),
+    (('mp', 'moving_pat', 'moving_pat_id', 'moving_patient', 'moving_patients', 'moving_patient_ids'), 'moving_patient_id'),
+    (('mss', 'moving_series', 'moving_series_ids'), 'moving_series_id'),
+    (('ms', 'moving_study', 'moving_studies', 'moving_study_ids'), 'moving_study_id'),
+)
 def create_registration_moved_regions(
     dataset: DatasetID,
     fixed_patient_id: PatientID,
@@ -159,6 +184,13 @@ def create_registration_moved_regions(
         filepath = os.path.join(set.path, 'data', 'predictions', 'registration', 'patients', fixed_patient_id, fixed_study_id, fixed_series_id, moving_patient_id, moving_study_id, moving_series_id, 'regions', r, f'{model}.nii.gz')
         save_nifti(d, affine, filepath)
 
+@alias_kwargs(
+    (('fss', 'fixed_series', 'fixed_series_ids'), 'fixed_series_id'),
+    (('fs', 'fixed_study', 'fixed_studies', 'fixed_study_ids'), 'fixed_study_id'),
+    (('mp', 'moving_pat', 'moving_pat_id', 'moving_patient', 'moving_patients', 'moving_patient_ids'), 'moving_patient_id'),
+    (('mss', 'moving_series', 'moving_series_ids'), 'moving_series_id'),
+    (('ms', 'moving_study', 'moving_studies', 'moving_study_ids'), 'moving_study_id'),
+)
 def create_registration_transform(
     dataset: DatasetID,
     fixed_patient_id: PatientID,

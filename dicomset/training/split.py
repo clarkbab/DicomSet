@@ -1,4 +1,5 @@
 from __future__ import annotations
+from dicomset.utils._aliases import alias_kwargs
 
 import os
 from typing import List, TYPE_CHECKING
@@ -27,6 +28,9 @@ class HoldoutSplit:
     def dataset(self) -> TrainingDataset:
         return self.__dataset
 
+    @alias_kwargs(
+        (('r', 'region', 'regions', 'region_id'), 'region_ids'),
+    )
     def list_samples(
         self,
         region_ids: RegionID | List[RegionID] | None = None,

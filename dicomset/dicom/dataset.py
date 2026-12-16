@@ -22,7 +22,7 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
         self,
         id: DatasetID,
         ) -> None:
-        self.__dirpath = os.path.join(config.dirs.datasets, 'dicom', str(id))
+        self.__dirpath = os.path.join(config.datasets, 'dicom', str(id))
         if not os.path.exists(self.__dirpath):
             raise ValueError(f"No dicom dataset '{id}' found at path: {self.__dirpath}")
         ct_from = None
@@ -39,6 +39,9 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
         ) -> None:
         build_index_base(self.__id, **kwargs)
 
+    @alias_kwargs(
+        ('a', 'any'),
+    )
     def has_patient(
         self,
         ids: PatientID | List[PatientID],
@@ -54,6 +57,12 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
         ('g', 'group_ids'),
         ('p', 'patient_ids'),
         (('r', 'region', 'regions', 'region_id'), 'region_ids'),
+        (('group', 'groups', 'group_id'), 'group_ids'),
+        (('pat', 'pat_id', 'patient', 'patients', 'patient_id'), 'patient_ids'),
+        ('sp', 'show_progress'),
+        ('s', 'sort'),
+        ('um', 'use_mapping'),
+        ('urr', 'use_regions_report'),
     )
     @ensure_loaded(
         ('__index', 'load_index'),
@@ -130,6 +139,12 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
 
         return ids
 
+    @alias_kwargs(
+        (('g', 'group', 'groups', 'group_id'), 'group_ids'),
+        (('p', 'pat', 'pat_id', 'patient', 'patients', 'patient_id'), 'patient_ids'),
+        ('um', 'use_mapping'),
+        ('urr', 'use_regions_report'),
+    )
     def list_regions(
         self,
         group_ids: GroupID | List[GroupID] | Literal['all'] = 'all',
@@ -201,6 +216,9 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
     def load_struct_map(self) -> None:
         self.__struct_map = StructMap.load(self.__dirpath)
 
+    @alias_kwargs(
+        (('g', 'group', 'groups', 'group_id'), 'group_ids'),
+    )
     @ensure_loaded(
         ('__index', 'load_index'),
         ('__struct_map', 'load_struct_map'),

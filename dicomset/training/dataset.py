@@ -1,3 +1,4 @@
+from dicomset.utils._aliases import alias_kwargs
 import os
 import pandas as pd
 from typing import List, Literal
@@ -15,7 +16,7 @@ class TrainingDataset(Dataset):
         id: DatasetID,
         **kwargs,
         ) -> None:
-        self.__dirpath = os.path.join(config.dirs.datasets, 'training', id)
+        self.__dirpath = os.path.join(config.datasets, 'training', id)
         if not os.path.exists(self.__dirpath):
             raise ValueError(f"No training dataset '{id}' found at path: {self.__dirpath}")
         super().__init__(id)
@@ -31,6 +32,9 @@ class TrainingDataset(Dataset):
     def list_groups(self) -> List[HoldoutSplit]:
         return list(self.index['group'].unique())
     
+    @alias_kwargs(
+        (('g', 'group', 'groups', 'group_ids'), 'group_id'),
+    )
     def list_samples(
         self,
         group_id: GroupID | List[GroupID] | Literal['all'] = 'all',

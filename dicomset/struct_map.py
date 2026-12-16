@@ -1,4 +1,5 @@
 from __future__ import annotations
+from dicomset.utils._aliases import alias_kwargs
 
 import numpy as np
 import os
@@ -35,6 +36,10 @@ class StructMap:
             if present and present[0] != key:
                 self.__data[key] = self.__data.pop(present[0])
 
+    @alias_kwargs(
+        ('di', 'disk_ids'),
+        ('s', 'sort'),
+    )
     def expand_list(
         self,
         ids: LandmarkID | RegionID | LandmarkList | RegionList | List[LandmarkID | RegionID | LandmarkList | RegionList],
@@ -229,6 +234,9 @@ class StructMap:
         return list(sorted(visible - hidden))
 
     # Mappings are expanded during load and matched against the disk IDs here.
+    @alias_kwargs(
+        ('di', 'disk_ids'),
+    )
     def map_api_to_disk(
         self,
         api_ids: LandmarkID | RegionID | List[LandmarkID | RegionID],

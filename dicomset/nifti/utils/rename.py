@@ -1,3 +1,4 @@
+from dicomset.utils._aliases import alias_kwargs
 import os
 from typing import Callable, List, Literal
 
@@ -6,6 +7,16 @@ from ...utils.io import load_csv, save_csv
 from ...utils.logging import logger
 from ..dataset import NiftiDataset
 
+@alias_kwargs(
+    ('drf', 'dicom_rename_fn'),
+    ('m', 'makeitso'),
+    (('p', 'pat', 'pat_id', 'patient', 'patients', 'patient_ids'), 'patient_id'),
+    ('re', 'rename_evaluations'),
+    ('rf', 'rename_folders'),
+    ('ri', 'rename_indexes'),
+    ('rp', 'rename_predictions'),
+    ('rr', 'rename_reports'),
+)
 def rename_patients(
     dataset: DatasetID,
     rename_fn: Callable,

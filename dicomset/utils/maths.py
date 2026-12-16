@@ -1,9 +1,14 @@
+from dicomset.utils._aliases import alias_kwargs
 import numpy as np
 from typing import List
 
 from ..typing import Number
 from .conversion import to_list, to_numpy
 
+@alias_kwargs(
+    ('d', 'dp'),
+    ('t', 'tol'),
+)
 def round(
     x: Number | List[Number] | np.ndarray,
     # Can round either by number of decimal places, or by tolerance.

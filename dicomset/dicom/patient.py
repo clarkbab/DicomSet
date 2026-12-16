@@ -50,6 +50,7 @@ class DicomPatient(IndexWithErrorsMixin, Patient):
 
     @alias_kwargs(
         (('s', 'study_id'), 'study_ids'),
+        ('a', 'any'),
     )
     def has_study(
         self,
@@ -90,6 +91,8 @@ class DicomPatient(IndexWithErrorsMixin, Patient):
 
     @alias_kwargs(
         (('s', 'study_id'), 'study_ids'),
+        ('sd', 'show_datetime'),
+        (('study', 'studies'), 'study_ids'),
     )
     def list_studies(
         self,
@@ -138,6 +141,9 @@ class DicomPatient(IndexWithErrorsMixin, Patient):
     def __str__(self) -> str:
         return super().__str__(self.__class__.__name__)
 
+    @alias_kwargs(
+        ('s', 'sort'),
+    )
     def study(
         self,
         id: StudyID | int,

@@ -114,6 +114,15 @@ def __add_slice_contours(
         # Append contour to ROI contour.
         roi_contour.ContourSequence.append(contour)
 
+@alias_kwargs(
+    ('co', 'check_orientation'),
+    ('cxp', 'check_xy_positions'),
+    ('czs', 'check_z_spacing'),
+    ('f', 'fill'),
+    ('pc', 'progress_callback'),
+    ('rc', 'return_ct'),
+    ('t', 'tol'),
+)
 def from_ct_dicom(
     # DirPath | List[CtDicom] -> (CtVolume, Affine), FilePath -> CtSlice.
     cts: FilePath | DirPath | List[dcm.dataset.FileDataset],
@@ -287,6 +296,9 @@ def from_ct_dicom(
         return data, affine, slice_cts
     return data, affine
 
+@alias_kwargs(
+    ('r', 'rtdose'),
+)
 def from_rtdose_dicom(
     rtdose: FilePath | dcm.dataset.FileDataset | None = None,
     ) -> Tuple[Image3D, AffineMatrix3D]:
@@ -310,6 +322,9 @@ def from_rtdose_dicom(
 
     return data, affine
 
+@alias_kwargs(
+    ('ii', 'invert_intensity'),
+)
 def from_rtimage_dicom(
     rtimage: FilePath | RtImageDicom,
     invert_intensity: bool = True,
@@ -354,6 +369,8 @@ def from_rtplan_dicom(
     (('l', 'landmark', 'landmarks', 'landmark_id'), 'landmark_ids'),
     (('r', 'region', 'regions', 'region_id'), 'region_ids'),
     ('rr', 'return_regions'),
+    ('lr', 'landmark_regexp'),
+    ('luwc', 'landmarks_use_world_coords'),
 )
 def from_rtstruct_dicom(
     rtstruct: FilePath | dcm.dataset.FileDataset,
@@ -506,6 +523,7 @@ def __get_region_slice_label(
 @alias_kwargs(
     (('l', 'landmark', 'landmarks', 'landmark_id'), 'landmark_ids'),
     ('lr', 'landmark_regexp'),
+    ('rc', 'return_contours'),
 )
 def list_rtstruct_landmarks(
     rtstruct: FilePath | RtStructDicom,
@@ -546,6 +564,8 @@ def list_rtstruct_landmarks(
 
 @alias_kwargs(
     (('r', 'region', 'regions', 'region_id'), 'region_ids'),
+    ('lr', 'landmark_regexp'),
+    ('rc', 'return_contours'),
 )
 def list_rtstruct_regions(
     rtstruct: FilePath | RtStructDicom,
@@ -596,6 +616,9 @@ def load_dicom(
     filepath = resolve_filepath(filepath)
     return dcm.dcmread(filepath, **kwargs)
 
+@alias_kwargs(
+    ('o', 'overwrite'),
+)
 def save_dicom(
     dicom: dcm.dataset.FileDataset | List[dcm.dataset.FileDataset],
     path: DirPath | FilePath | List[FilePath],
@@ -624,6 +647,13 @@ def save_dicom(
         for d, f in zip(dicom, filepaths):
             save_dicom(d, f, overwrite=overwrite)
 
+@alias_kwargs(
+    (('p', 'pat', 'pat_id', 'patient', 'patients', 'patient_ids'), 'patient_id'),
+    ('pn', 'patient_name'),
+    ('sn', 'series_number'),
+    (('s', 'study', 'studies', 'study_ids'), 'study_id'),
+    ('su', 'study_uid'),
+)
 def to_ct_dicom(
     data: Image3D, 
     affine: AffineMatrix3D,
@@ -742,6 +772,12 @@ def to_ct_dicom(
 
     return ct_dicoms
 
+@alias_kwargs(
+    ('gs', 'grid_scaling'),
+    ('rc', 'ref_ct'),
+    ('rt', 'rtdose_template'),
+    ('sd', 'series_desc'),
+)
 def to_rtdose_dicom(
     data: Image3D, 
     affine: AffineMatrix3D,
@@ -869,6 +905,14 @@ def to_rtdose_dicom(
 
     return rtdose
 
+@alias_kwargs(
+    ('ga', 'generation_algorithm'),
+    ('i', 'institution'),
+    ('l', 'label'),
+    ('sd', 'series_desc'),
+    (('s', 'series', 'series_ids'), 'series_id'),
+    ('sn', 'series_number'),
+)
 def to_rtstruct_dicom(
     data: BatchLabelImage3D | LabelImage3D,
     region_ids: RegionID | List[RegionID], 

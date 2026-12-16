@@ -1,4 +1,5 @@
 from __future__ import annotations
+from dicomset.utils._aliases import alias_kwargs
 
 import numpy as np
 import os
@@ -14,11 +15,11 @@ from ...utils.io import load_csv, load_nifti, load_transform
 from ..dataset import NiftiDataset
 
 def dataset_exists(dataset_id: DatasetID) -> bool:
-    ds_path = os.path.join(config.dirs.datasets, 'nifti', dataset_id)
+    ds_path = os.path.join(config.datasets, 'nifti', dataset_id)
     return os.path.exists(ds_path)
 
 def list_datasets() -> List[DatasetID]:
-    path = os.path.join(config.dirs.datasets, 'nifti')
+    path = os.path.join(config.datasets, 'nifti')
     return list(sorted(os.listdir(path))) if os.path.exists(path) else []
     
 def load_ct(
@@ -32,7 +33,7 @@ def load_ct(
     return load_nifti(filepath)
 
 def load_dataset(dataset_id: DatasetID) -> NiftiDataset:
-    ds_path = os.path.join(config.dirs.datasets, 'nifti', dataset_id)
+    ds_path = os.path.join(config.datasets, 'nifti', dataset_id)
     if not os.path.exists(ds_path):
         raise FileNotFoundError(f"Nifti dataset '{id}' not found at {ds_path}.")
     return NiftiDataset(dataset_id)
@@ -55,6 +56,13 @@ def load_region(
     filepath = os.path.join(set.path, 'data', 'patients', patient_id, study_id, 'regions', series_id, f'{region_id}.nii.gz')
     return load_nifti(filepath)
 
+@alias_kwargs(
+    (('fss', 'fixed_series', 'fixed_series_ids'), 'fixed_series_id'),
+    (('fs', 'fixed_study', 'fixed_studies', 'fixed_study_ids'), 'fixed_study_id'),
+    (('mp', 'moving_pat', 'moving_pat_id', 'moving_patient', 'moving_patients', 'moving_patient_ids'), 'moving_patient_id'),
+    (('mss', 'moving_series', 'moving_series_ids'), 'moving_series_id'),
+    (('ms', 'moving_study', 'moving_studies', 'moving_study_ids'), 'moving_study_id'),
+)
 def load_registered_image(
     dataset: DatasetID,
     fixed_patient_id: PatientID,
@@ -71,6 +79,14 @@ def load_registered_image(
     filepath = os.path.join(set.path, 'data', 'predictions', 'registration', 'patients', fixed_patient_id, fixed_study_id, fixed_series_id, moving_patient_id, moving_study_id, moving_series_id, modality, f'{model}.nii.gz')
     return load_nifti(filepath)
 
+@alias_kwargs(
+    (('fss', 'fixed_series', 'fixed_series_ids'), 'fixed_series_id'),
+    (('fs', 'fixed_study', 'fixed_studies', 'fixed_study_ids'), 'fixed_study_id'),
+    (('l', 'landmark', 'landmarks', 'landmark_id'), 'landmark_ids'),
+    (('mp', 'moving_pat', 'moving_pat_id', 'moving_patient', 'moving_patients', 'moving_patient_ids'), 'moving_patient_id'),
+    (('mss', 'moving_series', 'moving_series_ids'), 'moving_series_id'),
+    (('ms', 'moving_study', 'moving_studies', 'moving_study_ids'), 'moving_study_id'),
+)
 def load_registered_landmarks(
     dataset: DatasetID,
     fixed_patient_id: PatientID,
@@ -91,6 +107,13 @@ def load_registered_landmarks(
         df = df[df['landmark-id'].isin(landmark_ids)]
     return df
 
+@alias_kwargs(
+    (('fss', 'fixed_series', 'fixed_series_ids'), 'fixed_series_id'),
+    (('fs', 'fixed_study', 'fixed_studies', 'fixed_study_ids'), 'fixed_study_id'),
+    (('mp', 'moving_pat', 'moving_pat_id', 'moving_patient', 'moving_patients', 'moving_patient_ids'), 'moving_patient_id'),
+    (('mss', 'moving_series', 'moving_series_ids'), 'moving_series_id'),
+    (('ms', 'moving_study', 'moving_studies', 'moving_study_ids'), 'moving_study_id'),
+)
 def load_registered_regions(
     dataset: DatasetID,
     fixed_patient_id: PatientID,
@@ -124,6 +147,15 @@ def load_registered_regions(
         data = np.stack(datas) if len(datas) > 1 else datas[0]
     return loaded_region_ids, data, affine
 
+@alias_kwargs(
+    (('fss', 'fixed_series', 'fixed_series_ids'), 'fixed_series_id'),
+    (('fs', 'fixed_study', 'fixed_studies', 'fixed_study_ids'), 'fixed_study_id'),
+    (('l', 'landmark', 'landmarks', 'landmark_id'), 'landmark_ids'),
+    (('mp', 'moving_pat', 'moving_pat_id', 'moving_patient', 'moving_patients', 'moving_patient_ids'), 'moving_patient_id'),
+    (('mss', 'moving_series', 'moving_series_ids'), 'moving_series_id'),
+    (('ms', 'moving_study', 'moving_studies', 'moving_study_ids'), 'moving_study_id'),
+    (('r', 'region', 'regions', 'region_id'), 'region_ids'),
+)
 def load_registration(
     dataset: DatasetID,
     fixed_patient_id: PatientID,
@@ -150,6 +182,13 @@ def load_registration(
         loaded_region_ids, regions_data = None, None
     return transform, (ct, affine), dose, landmarks_data, (loaded_region_ids, regions_data)
 
+@alias_kwargs(
+    (('fss', 'fixed_series', 'fixed_series_ids'), 'fixed_series_id'),
+    (('fs', 'fixed_study', 'fixed_studies', 'fixed_study_ids'), 'fixed_study_id'),
+    (('mp', 'moving_pat', 'moving_pat_id', 'moving_patient', 'moving_patients', 'moving_patient_ids'), 'moving_patient_id'),
+    (('mss', 'moving_series', 'moving_series_ids'), 'moving_series_id'),
+    (('ms', 'moving_study', 'moving_studies', 'moving_study_ids'), 'moving_study_id'),
+)
 def load_registration_transform(
     dataset: DatasetID,
     fixed_patient_id: PatientID,

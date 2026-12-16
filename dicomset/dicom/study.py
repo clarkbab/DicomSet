@@ -49,6 +49,9 @@ class DicomStudy(IndexWithErrorsMixin, Study):
         parsed_dt = dt.strptime(self.date, f'{DICOM_DATE_FORMAT}:{DICOM_TIME_FORMAT}')
         return parsed_dt
 
+    @alias_kwargs(
+        ('sw', 'show_warning'),
+    )
     def default_series(
         self,
         modality: DicomModality,
@@ -59,6 +62,9 @@ class DicomStudy(IndexWithErrorsMixin, Study):
             logger.warning(f"More than one '{modality}' series found for '{self}', defaulting to latest.")
         return self.series(serieses[-1], modality) if len(serieses) > 0 else None
 
+    @alias_kwargs(
+        ('a', 'any'),
+    )
     def has_series(
         self,
         series_id: SeriesID | List[SeriesID],
@@ -74,6 +80,7 @@ class DicomStudy(IndexWithErrorsMixin, Study):
     @alias_kwargs(
         ('sd', 'show_date'),
         ('sf', 'show_filepath'),
+        (('s', 'series', 'series_ids'), 'series_id'),
     )
     def list_series(
         self,
@@ -116,6 +123,9 @@ class DicomStudy(IndexWithErrorsMixin, Study):
 
         return ids
 
+    @alias_kwargs(
+        ('m', 'modality'),
+    )
     def series(
         self,
         id: SeriesID | int,

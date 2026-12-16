@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from dicomset.utils.metrics import dice, distances, kll, mse, ncc, ssim
+from dicomset.utils.metrics import centroid_error, dice, distances, kll, mse, ncc, ssim
 
 
 class MetricDimensionTests(unittest.TestCase):
@@ -49,6 +49,19 @@ class MetricDimensionTests(unittest.TestCase):
                 with patch(f'dicomset.utils.metrics.{inner_name}', return_value=0.5) as inner:
                     self.assertEqual(metric(data, data, dim=3, **options), 0.5)
                 inner.assert_called_once_with(data, data, **options)
+
+    def test_metric_shortcuts_forward_with_positional_data(self):
+        labels = np.zeros((2, 2, 2), dtype=bool)
+        affine = np.eye(4)
+        with patch('dicomset.utils.metrics.__spatial_distances', return_value={}) as inner:
+            self.assertEqual(distances(labels, labels, a=affine, d=3, t=2), {})
+            inner.assert_called_once_with(labels, labels, affine=affine, tol=2)
+        with patch('dicomset.utils.metrics.__spatial_centroid_error', return_value=0.0) as inner:
+            self.assertEqual(centroid_error(labels, labels, a=affine, d=3), 0.0)
+            inner.assert_called_once_with(labels, labels, affine=affine)
+        with patch('dicomset.utils.metrics.__spatial_kll', return_value=0.0) as inner:
+            self.assertEqual(kll(labels, labels, b=10, d=3, e=0.01), 0.0)
+            inner.assert_called_once_with(labels, labels, bins=10, eps=0.01)
 
 
 if __name__ == '__main__':

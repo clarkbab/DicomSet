@@ -148,6 +148,8 @@ def create_ct_report(
     (('r', 'region', 'regions', 'region_id'), 'region_ids'),
     ('rn', 'report_name'),
     ('v', 'views'),
+    (('centre_regions', 'centre_region_ids'), 'centre_region_id'),
+    (('pat', 'pat_id'), 'patient_ids'),
 )
 def create_ct_images_report(
     dataset: DatasetID,

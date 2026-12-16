@@ -1,4 +1,5 @@
 from __future__ import annotations
+from dicomset.utils._aliases import alias_kwargs
 
 import numpy as np
 import pandas as pd
@@ -13,6 +14,11 @@ from .args import bubble_kwargs
 # or to_tensor is called. This means that the user doesn't require torch for
 # this library.
 
+@alias_kwargs(
+    ('b', 'broadcast'),
+    ('d', 'dtype'),
+    ('rt', 'return_type'),
+)
 def to_numpy(
     data: bool | Number | str | List[bool | Number | str] | np.ndarray | pd.DataFrame | pd.Series | torch.Tensor | torch.Size,
     broadcast: int | None = None,
@@ -53,6 +59,11 @@ def to_numpy(
     else:
         return data
 
+@alias_kwargs(
+    ('b', 'broadcast'),
+    ('d', 'dtype'),
+    ('rt', 'return_type'),
+)
 @bubble_kwargs(to_numpy)
 def to_list(
     data: bool | Number | str | List[bool | Number | str] | np.ndarray,
@@ -62,6 +73,10 @@ def to_list(
         return None 
     return to_numpy(data, **kwargs).tolist()
 
+@alias_kwargs(
+    ('b', 'broadcast'),
+    ('rt', 'return_type'),
+)
 def to_tensor(
     data: bool | Number | str | List[bool | Number | str] | np.ndarray | torch.Tensor | torch.Size,
     broadcast: int | None = None,
@@ -95,6 +110,10 @@ def to_tensor(
         return data
 
 # SimpleITK handles 2-4D images.
+@alias_kwargs(
+    ('b', 'broadcast'),
+    ('rt', 'return_type'),
+)
 @bubble_kwargs(to_numpy)
 def to_tuple(
     data: bool | Number | str | List[bool | Number | str] | np.ndarray,

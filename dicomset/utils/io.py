@@ -1,4 +1,5 @@
 from __future__ import annotations
+from dicomset.utils._aliases import alias_kwargs
 
 import ast
 import json
@@ -37,6 +38,14 @@ def is_file(
     _, ext = os.path.splitext(path)
     return bool(ext)
 
+@alias_kwargs(
+    ('dc', 'date_cols'),
+    ('ec', 'eval_cols'),
+    ('eo', 'exists_only'),
+    ('f', 'filters'),
+    ('mc', 'map_cols'),
+    ('mt', 'map_types'),
+)
 def load_csv(
     filepath: FilePath | List[FilePath],
     date_cols: str | List[str] | None = None,
@@ -100,6 +109,9 @@ def load_json(filepath: FilePath) -> Any:
     with open(filepath, 'r') as f:
         return json.load(f)
 
+@alias_kwargs(
+    ('o', 'orientation'),
+)
 def load_mha(
     filepath: FilePath,
     orientation: Orientation3D = 'LPS',
@@ -139,6 +151,9 @@ def load_nrrd(
     affine[3, 3] = 1.0
     return data, affine
 
+@alias_kwargs(
+    ('k', 'keys'),
+)
 def load_numpy(
     filepath: FilePath,
     keys: str | List[str] | Literal['all'] = 'all',
@@ -190,6 +205,10 @@ def make_serialisable(
     else:
         return data
 
+@alias_kwargs(
+    ('i', 'index'),
+    ('o', 'overwrite'),
+)
 def save_csv(
     data: pd.DataFrame,
     filepath: FilePath,
@@ -202,6 +221,9 @@ def save_csv(
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     data.to_csv(filepath, index=index)
 
+@alias_kwargs(
+    ('o', 'overwrite'),
+)
 def save_json(
     data: Any,
     filepath: FilePath,
@@ -234,6 +256,9 @@ def save_mha(
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     sitk.WriteImage(img, filepath)
 
+@alias_kwargs(
+    ('o', 'overwrite'),
+)
 def save_nifti(
     data: Image3D,
     affine: AffineMatrix3D,
@@ -252,6 +277,10 @@ def save_nifti(
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     nib.save(img, filepath)
 
+@alias_kwargs(
+    ('k', 'keys'),
+    ('o', 'overwrite'),
+)
 def save_numpy(
     data: np.ndarray | List[np.ndarray],
     filepath: FilePath,
@@ -273,6 +302,9 @@ def save_numpy(
     else:
         np.save(filepath, data)
 
+@alias_kwargs(
+    ('o', 'overwrite'),
+)
 def save_transform(
     transform: sitk.Transform,
     filepath: FilePath,
@@ -286,6 +318,9 @@ def save_transform(
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     sitk.WriteTransform(transform, filepath)
 
+@alias_kwargs(
+    ('o', 'overwrite'),
+)
 def save_yaml(
     data: Any,
     filepath: FilePath,

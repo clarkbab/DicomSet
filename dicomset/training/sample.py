@@ -1,4 +1,5 @@
 from __future__ import annotations
+from dicomset.utils._aliases import alias_kwargs
 
 import numpy as np
 import os
@@ -24,6 +25,9 @@ class TrainingSample:
         # Define paths.
         self.__input_path = os.path.join(self.split.path, 'inputs', f"{self.__id:03}.npz")
 
+    @alias_kwargs(
+        ('a', 'all'),
+    )
     def has_region(
         self,
         region_id: RegionID | List[RegionID] | Literal['all'],
@@ -54,6 +58,12 @@ class TrainingSample:
     def input_path(self) -> str:
         return self.__input_path
 
+    @alias_kwargs(
+        ('li', 'label_idx'),
+        (('l', 'landmark', 'landmarks', 'landmark_ids'), 'landmark_id'),
+        ('lpo', 'landmark_points_only'),
+        (('r', 'region', 'regions', 'region_ids'), 'region_id'),
+    )
     def label(
         self,
         landmark_id: LandmarkID | List[LandmarkID] | Literal['all'] = 'all',
@@ -115,6 +125,10 @@ class TrainingSample:
 
         return label
 
+    @alias_kwargs(
+        ('li', 'label_idx'),
+        (('r', 'region', 'regions', 'region_ids'), 'region_id'),
+    )
     def mask(
         self,
         label_idx: int | None = None,    # Enables multi-label training.
@@ -165,6 +179,9 @@ class TrainingSample:
         **kwargs) -> Tuple[np.ndarray, np.ndarray]:
         return self.input, self.label(**kwargs)
 
+    @alias_kwargs(
+        ('li', 'label_idxs'),
+    )
     def regions(
         self,
         label_idxs: int | List[int] | Literal['all'] = 'all',

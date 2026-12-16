@@ -36,7 +36,7 @@ class DicomRtStructSeries(DicomSeries):
         struct_map: StructMap | None = None,
         ) -> None:
         super().__init__('rtstruct', dataset, patient, study, id, config=config)
-        self.__filepath = os.path.join(conf.dirs.datasets, 'dicom', dataset.id, 'data', 'patients', index['filepath'])
+        self.__filepath = os.path.join(conf.datasets, 'dicom', dataset.id, 'data', 'patients', index['filepath'])
         self.__ref_ct = ref_ct
         self.__struct_map = struct_map
 
@@ -51,6 +51,7 @@ class DicomRtStructSeries(DicomSeries):
 
     @alias_kwargs(
         (('l', 'landmark', 'landmarks', 'landmark_id'), 'landmark_ids'),
+        ('a', 'any'),
     )
     @ensure_loaded('__data', '__load_data')
     def has_landmark(
@@ -67,6 +68,7 @@ class DicomRtStructSeries(DicomSeries):
 
     @alias_kwargs(
         (('r', 'region', 'regions', 'region_id'), 'region_ids'),
+        ('a', 'any'),
     )
     @ensure_loaded('__data', '__load_data')
     def has_region(
@@ -90,6 +92,11 @@ class DicomRtStructSeries(DicomSeries):
 
     @alias_kwargs(
         (('l', 'landmark', 'landmarks', 'landmark_id'), 'landmark_ids'),
+        ('ai', 'add_ids'),
+        ('lr', 'landmark_regexp'),
+        ('po', 'points_only'),
+        ('um', 'use_mapping'),
+        ('uwc', 'use_world_coords'),
     )
     @ensure_loaded('__data', '__load_data')
     def landmarks_data(
@@ -202,6 +209,7 @@ class DicomRtStructSeries(DicomSeries):
         ('lr', 'landmark_regexp'),
         (('r', 'region', 'regions', 'region_id'), 'region_ids'),
         ('um', 'use_mapping'),
+        ('fl', 'filter_landmarks'),
     )
     @ensure_loaded('__data', '__load_data')
     def list_regions(
@@ -258,6 +266,7 @@ class DicomRtStructSeries(DicomSeries):
         (('r', 'region', 'regions', 'region_id'), 'region_ids'),
         ('rr', 'return_regions'),
         ('um', 'use_mapping'),
+        ('lr', 'landmark_regexp'),
     )
     @ensure_loaded('__data', '__load_data')
     def regions_data(

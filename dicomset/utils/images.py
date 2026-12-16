@@ -1,8 +1,12 @@
+from dicomset.utils._aliases import alias_kwargs
 import numpy as np
 
 from ..typing import AffineMatrix, Box, Image, Size
 from .geometry import affine_origin, affine_spacing, to_image_coords
 
+@alias_kwargs(
+    ('a', 'affine'),
+)
 def create_box_label(
     size: Size,
     box: Box,

@@ -1,3 +1,4 @@
+from dicomset.utils._aliases import alias_kwargs
 from typing import List
 
 from ..dataset import Dataset
@@ -22,6 +23,9 @@ def list_datasets(
     else:
         raise ValueError(f"Dataset type '{type}' not found.")
 
+@alias_kwargs(
+    ('t', 'type'),
+)
 def load_dataset(
     name: str,
     type: DatasetType | None = None,

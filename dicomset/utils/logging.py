@@ -1,3 +1,4 @@
+from dicomset.utils._aliases import alias_kwargs
 from colorlog import ColoredFormatter
 import inspect
 import logging as python_logging
@@ -64,6 +65,9 @@ class Logger:
     def level(self) -> str:
         return LEVEL_MAP[self.__logger.level]
 
+    @alias_kwargs(
+        ('m', 'message'),
+    )
     def log_method(
         self,
         message: str | None = None,

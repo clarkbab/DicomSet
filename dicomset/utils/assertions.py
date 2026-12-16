@@ -1,9 +1,13 @@
+from dicomset.utils._aliases import alias_kwargs
 import numpy as np
 import torch
 from typing import List
 
 from ..typing import Orientation, Orientation2D, Orientation3D, SpatialDim
 
+@alias_kwargs(
+    ('m', 'method'),
+)
 def assert_image(
     data: np.ndarray | torch.Tensor,
     method: str | None = None,

@@ -132,6 +132,9 @@ def change_image_orientation(
 
     return image, affine
 
+@alias_kwargs(
+    ('a', 'affine'),
+)
 def change_points_orientation(
     points: Point | Points | Landmark | Landmarks,
     old_orientation: Orientation,
@@ -192,6 +195,10 @@ def combine_boxes(
     return np.stack([min, max])
 
 # Return list or numpy array?
+@alias_kwargs(
+    ('cc', 'combine_channels'),
+    ('d', 'dim'),
+)
 def compute_channel_or_spatial_geometry(
     geometry_fn: Callable,
     data: Image | BatchImage | BatchChannelImage,
@@ -240,6 +247,10 @@ def compute_channel_or_spatial_geometry(
     else:
         raise ValueError(f"Geometry function '{geometry_fn.__name__}' expects array of spatial dimension 2 or 3, with optional batch dimension. Got array of shape '{data.shape}' with inferred spatial dimension {data.ndim}. Specify 'dim' to override inference.")
 
+@alias_kwargs(
+    ('o', 'origin'),
+    ('s', 'spacing'),
+)
 def create_affine(
     spacing: Spacing | None = None,
     origin: Point | None = None,
@@ -476,6 +487,8 @@ def __spatial_volume(
 
 @alias_kwargs(
     ('d', 'dim'),
+    ('a', 'affine'),
+    ('cc', 'combine_channels'),
 )
 @bubble_kwargs(
     compute_channel_or_spatial_geometry,
@@ -490,6 +503,8 @@ def centre_of_mass(
 
 @alias_kwargs(
     ('d', 'dim'),
+    ('a', 'affine'),
+    ('cc', 'combine_channels'),
 )
 @bubble_kwargs(
     compute_channel_or_spatial_geometry,
@@ -504,6 +519,8 @@ def diameter(
 
 @alias_kwargs(
     ('d', 'dim'),
+    ('a', 'affine'),
+    ('cc', 'combine_channels'),
 )
 @bubble_kwargs(
     compute_channel_or_spatial_geometry,
@@ -518,6 +535,8 @@ def foreground_fov(
 
 @alias_kwargs(
     ('d', 'dim'),
+    ('a', 'affine'),
+    ('cc', 'combine_channels'),
 )
 @bubble_kwargs(
     compute_channel_or_spatial_geometry,
@@ -532,6 +551,8 @@ def foreground_fov_centre(
 
 @alias_kwargs(
     ('d', 'dim'),
+    ('a', 'affine'),
+    ('cc', 'combine_channels'),
 )
 @bubble_kwargs(
     compute_channel_or_spatial_geometry,
@@ -545,6 +566,9 @@ def foreground_fov_width(
     ) -> Size | List[Size | None] | None:
     return compute_channel_or_spatial_geometry(__spatial_foreground_fov_width, data, dim=dim, **kwargs)
 
+@alias_kwargs(
+    ('a', 'affine'),
+)
 @bubble_kwargs(__spatial_fov)
 def fov(
     size: Size,
@@ -552,6 +576,9 @@ def fov(
     ) -> Box:
     return __spatial_fov(size, **kwargs)
 
+@alias_kwargs(
+    ('a', 'affine'),
+)
 @bubble_kwargs(__spatial_fov_centre)
 def fov_centre(
     size: Size,
@@ -559,6 +586,9 @@ def fov_centre(
     ) -> Point | Pixel | Voxel:
     return __spatial_fov_centre(size, **kwargs)
 
+@alias_kwargs(
+    ('a', 'affine'),
+)
 @bubble_kwargs(
     __spatial_fov_width,
     __spatial_fov,
@@ -571,6 +601,8 @@ def fov_width(
 
 @alias_kwargs(
     ('d', 'dim'),
+    ('a', 'affine'),
+    ('cc', 'combine_channels'),
 )
 @bubble_kwargs(
     compute_channel_or_spatial_geometry,
@@ -585,6 +617,7 @@ def volume(
 
 @alias_kwargs(
     ('a', 'affine'),
+    ('t', 'truncate'),
 )
 def to_image_coords(
     points: Point | Points | Landmark | Landmarks,
