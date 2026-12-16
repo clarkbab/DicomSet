@@ -8,6 +8,19 @@ DEFAULT_DIM = 3
 DEFAULT_ORIENTATION_2D = 'LS'
 DEFAULT_ORIENTATION_3D = 'LPS'
 
+datasets: DirPath
+files: DirPath
+
+def __getattr__(name: str) -> DirPath:
+    if name in ('datasets', 'files'):
+        if root is None:
+            raise RuntimeError(
+                "DicomSet root is not set. Set the DS_ROOT environment variable "
+                "or call dicomset.config.set_root(path)."
+            )
+        return os.path.join(root, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 def get_dim() -> SpatialDim:
     return dim
 
@@ -55,7 +68,7 @@ def init_orientation() -> Tuple[Orientation, Orientation]:
 def set_root(r: DirPath) -> None:
     if not os.path.exists(r):
         raise ValueError(f"Root directory '{r}' does not exist.")
-    global root, datasets, files
+    global root
     root = r
     datasets = os.path.join(root, 'datasets')
     files = os.path.join(root, 'files')
@@ -81,12 +94,7 @@ def set_orientation(
 
 root = init_root()
 if root is not None:
-    datasets = os.path.join(root, 'datasets')
-    files = os.path.join(root, 'files')
-    os.makedirs(datasets, exist_ok=True)
-    os.makedirs(files, exist_ok=True)
-else:
-    datasets = None
-    files = None
+    os.makedirs(os.path.join(root, 'datasets'), exist_ok=True)
+    os.makedirs(os.path.join(root, 'files'), exist_ok=True)
 dim = init_dim()
 orientation_2d, orientation_3d = init_orientation()

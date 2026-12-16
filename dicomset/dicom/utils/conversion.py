@@ -40,9 +40,7 @@ RESET_LOG_COLOR = '\033[0m'
 #
 # Now "all_patient_ids" refers to everthing that should exist in the destination
 # dataset, whereas "patient_ids" are the patients that are currently being processed.
-# We still need to create index entries for all patients, as we've made the choice
-# to recreate the index upon each conversion so that it doesn't become stale.
-# Plus updating it is a nightmare - see "DicomDataset.build_index".
+# Index entries for unprocessed patients are retained from the previous conversion.
 
 # Note that rerunning "convert_to_nifti" is flimsy as it depends heavily
 # on the ordering of everything (patients, studies, series) for the anonymisation.
@@ -54,13 +52,6 @@ RESET_LOG_COLOR = '\033[0m'
 # This can be remedied somewhat by the sort methods, e.g. "study_sort" that
 # could place a new study last using custom sorting, rather than the default
 # sorting which is by datetime.
-
-# Can we do a similar thing to DicomDataset.build_index() here? Build_index
-# keeps the old index, but first removes entries that are no longer present on 
-# disk, before adding the new entries. This might be better than rebuilding
-# the entire index each time. For example, if we use "recreate_patient_id" to
-# limit the number of processed patients, it still has to loop through all the
-# files to build the index.
 
 @alias_kwargs(
     (('g', 'group', 'groups', 'group_id'), 'group_ids'),
@@ -86,7 +77,7 @@ RESET_LOG_COLOR = '\033[0m'
     ('rc', 'recreate_ct'),
     ('rd', 'recreate_dose'),
     ('rl', 'recreate_landmarks'),
-    (('rp', 'recreate_pat', 'recreate_pat_id', 'recreate_patient', 'recreate_patient_ids'), 'recreate_patient_id'),
+    (('rp', 'recreate_pat', 'recreate_pat_id', 'recreate_patient', 'recreate_patient_id'), 'recreate_patient_ids'),
     ('rr', 'recreate_regions'),
     ('sc', 'sort_cts'),
     ('sd', 'sort_doses'),
@@ -125,7 +116,7 @@ def convert_to_nifti(
     recreate_ct: bool = False,
     recreate_dose: bool = False,
     recreate_landmarks: bool = False,
-    recreate_patient_id: PatientID | List[PatientID] | str | Literal['all'] = 'all',
+    recreate_patient_ids: PatientID | List[PatientID] | str | Literal['all'] = 'all',
     recreate_regions: bool = False,
     region_ids: RegionID | List[RegionID] | Literal['all'] = 'all',
     # These functions allow us to sort series by dicom tags before they
@@ -163,8 +154,8 @@ def convert_to_nifti(
         all_patient_ids = all_dicom_patient_ids
 
     # If processing only a subset of patients..
-    if recreate_patient_id != 'all':
-        recreate_patient_ids = arg_to_list(recreate_patient_id, str)
+    if recreate_patient_ids != 'all':
+        recreate_patient_ids = arg_to_list(recreate_patient_ids, str)
         patient_ids = []
         for p in recreate_patient_ids:
             # Handle slice notation, e.g. "PAT5:" or ":PAT5".
@@ -185,6 +176,35 @@ def convert_to_nifti(
         patient_ids = all_patient_ids
         dicom_patient_ids = all_dicom_patient_ids
     logger.info(f"Processing patients: {dicom_patient_ids}")
+
+    cols = {
+        'dataset': str,
+        'patient-id': str,
+        'study-id': str,
+        'series-id': str,
+        'modality': str,
+        'dicom-dataset': str,
+        'dicom-patient-id': str,
+        'dicom-study-id': str,
+        'dicom-series-id': str,
+        'dicom-modality': str,
+    }
+    filepath = os.path.join(nifti_set.path, 'index.csv')
+    if os.path.exists(filepath) and not recreate:
+        index = pd.read_csv(filepath, dtype=cols, keep_default_na=False)
+        index = index.loc[~index['patient-id'].isin(patient_ids)].copy()
+        for p, dp in zip(all_patient_ids, all_dicom_patient_ids):
+            conflicting = index[
+                ((index['patient-id'] == p) & (index['dicom-patient-id'] != dp)) |
+                ((index['dicom-patient-id'] == dp) & (index['patient-id'] != p))
+            ]
+            if len(conflicting) > 0:
+                raise ValueError(
+                    "Patient ID mappings have changed since the previous conversion. "
+                    "Run a full conversion with recreate=True instead of reusing the index."
+                )
+    else:
+        index = pd.DataFrame(columns=cols.keys())
 
     # Remove existing data.
     # This is useful when we only want to remove, for example, the dose series.
@@ -220,7 +240,8 @@ def convert_to_nifti(
     filepath = os.path.join(nifti_set.path, 'index.csv')
     if os.path.exists(filepath):
         try:
-            open(filepath, 'a')
+            with open(filepath, 'a'):
+                pass
         except PermissionError:
             logger.error(f"Index file '{filepath}' is currently open and cannot be overwritten. Please close it before running conversion.")
             return
@@ -250,28 +271,12 @@ def convert_to_nifti(
         destpath = os.path.join(nifti_set.path, 'groups.csv')
         shutil.copy(filepath, destpath)
 
-    # Recreate the index every time. It's not that expensive and
-    # leads to fewer issues.
-    cols = {
-        'dataset': str,
-        'patient-id': str,
-        'study-id': str,
-        'series-id': str,
-        'modality': str,
-        'dicom-dataset': str,
-        'dicom-patient-id': str,
-        'dicom-study-id': str,
-        'dicom-series-id': str,
-        'dicom-modality': str,
-    }
-    filepath = os.path.join(nifti_set.path, 'index.csv')
-    index = pd.DataFrame(columns=cols.keys())
-
-    # Write patient data.
-    # We iterate over all patients, in order to create the correct index, but
-    # in reality only a subset may be processed if this is a second pass (using
-    # recreate_patient_id).
-    for p, dp in tqdm(zip(all_patient_ids, all_dicom_patient_ids)):
+    # Regenerate index entries and write data only for selected patients.
+    selected_patients = [
+        (p, dp) for p, dp in zip(all_patient_ids, all_dicom_patient_ids)
+        if p in patient_ids
+    ]
+    for p, dp in tqdm(selected_patients):
         patient = dicom_set.patient(dp)
         logger.info(f"Inspecting: {patient}")
 
@@ -303,7 +308,6 @@ def convert_to_nifti(
                     filepath = os.path.join(nifti_set.path, 'data', 'patients', p, s, 'ct', f'{sr}.nii.gz')
                     create_index_entry = False
 
-                    # Don't write the data if that patient is in the recreate subset.
                     if p in patient_ids:
                         # Create CT series.
                         # Doesn't overwrite data, if we want to replace some existing data, need to use
@@ -316,9 +320,7 @@ def convert_to_nifti(
                         create_index_entry = True
 
                     # Add index entry.
-                    # We destroy the index on each run, so even if the data already existed, this entry
-                    # should be added to the index. We could probably create the index in a separate step
-                    # before writing...
+                    # Regenerate the entry even if the data already exists.
                     if create_index_entry:
                         data = {
                             'dataset': dest_dataset,

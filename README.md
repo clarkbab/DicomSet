@@ -1,9 +1,22 @@
 # DicomSet
 
+Set `DS_ROOT` to an existing directory before importing DicomSet, or call
+`dicomset.config.set_root(path)` before accessing datasets or files. DicomSet creates
+`datasets` and `files` directories under the configured root. Accessing
+`config.datasets` or `config.files` without a configured root raises a
+`RuntimeError`.
+
 For NIfTI region and landmark series, the reference CT is the CT with the
 same series ID when available. Otherwise, DicomSet uses the existing default
 CT selection; if there are multiple CT series, that fallback logs a warning.
 Reference dose selection is unchanged.
+
+Partial DICOM-to-NIfTI conversion reuses existing `index.csv` entries for
+unselected patients and only inspects selected patients' studies and series.
+Entries for selected patients are regenerated. If no index exists, only the
+selected patients are indexed. Retained entries assume their files and ID
+mappings are unchanged; use a full conversion with `recreate=True` after
+changing anonymised ID ordering or to discard stale entries.
 
 For DICOM CT series, the `ct.inconsistent-z-spacing.allow` index policy also
 controls loading. When enabled, slices are snapped to the nearest position on
