@@ -270,8 +270,8 @@ class NiftiDataset(IndexMixin, Dataset):
     def __str__(self) -> str:
         return super().__str__(self.__class__.__name__)
 
-    @property
     @alias_method('structmap')
+    @property
     @ensure_loaded('__struct_map', 'load_struct_map')
     def struct_map(self) -> StructMap | None:
         return self.__struct_map

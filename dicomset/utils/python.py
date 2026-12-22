@@ -3,33 +3,46 @@ from collections.abc import Sequence as CSequence
 import functools
 import keyword
 import sys
-from types import FunctionType, MethodType
-from typing import Any, Callable, Dict, List, Literal, Tuple, Union, get_args, get_origin
+from types import FunctionType
+from typing import Any, Callable, Dict, List, Literal, Protocol, Tuple, TypeVar, Union, cast, get_args, get_origin, overload
 
 from .logging import logger
 
 class _MethodAliases:
-    def __init__(self, method: Callable, aliases: Tuple[str, ...]) -> None:
+    def __init__(self, method: FunctionType | property, aliases: Tuple[str, ...]) -> None:
         self.method = method
         self.aliases = aliases
 
-    def __get__(self, instance: object | None, _owner: type | None = None) -> Callable:
-        return self.method if instance is None else MethodType(self.method, instance)
+    def __get__(self, instance: object | None, owner: type | None = None) -> Any:
+        return self.method.__get__(instance, owner)
 
     def __set_name__(self, owner: type, name: str) -> None:
         for alias in self.aliases:
             if alias == name or hasattr(owner, alias):
                 raise ValueError(f"Method alias '{alias}' already exists on '{owner.__name__}'.")
+        if isinstance(self.method, property):
+            self.method.__set_name__(owner, name)
         for alias in self.aliases:
             setattr(owner, alias, self.method)
         setattr(owner, name, self.method)
 
-def alias_method(*aliases: str) -> Callable[[Callable], _MethodAliases]:
-    """Register instance-method aliases when the owning class is created.
+_Method = TypeVar('_Method', bound=Callable[..., Any])
 
-    Place this outside other method decorators. Aliases share the decorated
-    function, including its signature and documentation, like class-body
-    assignments. They do not follow subsequent overrides of the original name.
+
+class _AliasDecorator(Protocol):
+    @overload
+    def __call__(self, method: _Method) -> _Method: ...
+
+    @overload
+    def __call__(self, method: property) -> property: ...
+
+
+def alias_method(*aliases: str) -> _AliasDecorator:
+    """Register instance-method or property aliases when the class is created.
+
+    Place this outside other decorators, including @property. Aliases share the
+    decorated function or property, like class-body assignments. They do not
+    follow subsequent overrides of the original name.
     Existing attributes, including inherited ones, cannot be overwritten.
     """
     if not aliases:
@@ -42,12 +55,12 @@ def alias_method(*aliases: str) -> Callable[[Callable], _MethodAliases]:
     if len(set(aliases)) != len(aliases):
         raise ValueError('Method aliases must be unique.')
 
-    def decorator(method: Callable) -> _MethodAliases:
-        if not isinstance(method, FunctionType):
-            raise TypeError('alias_method supports instance methods only.')
+    def decorator(method: FunctionType | property) -> _MethodAliases:
+        if not isinstance(method, (FunctionType, property)):
+            raise TypeError('alias_method supports instance methods and properties only.')
         return _MethodAliases(method, aliases)
 
-    return decorator
+    return cast(_AliasDecorator, decorator)
 
 def call_private_method(obj, method_name, *args, **kwargs):
     if method_name.startswith('__'):
