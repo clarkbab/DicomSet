@@ -13,7 +13,7 @@ from ..typing import DatasetID, GroupID, PatientID, RegionID
 from ..utils.args import alias_kwargs, arg_to_list, regions_to_list, resolve_id
 from ..utils.io import load_csv, load_yaml
 from ..utils.logging import logger
-from ..utils.python import ensure_loaded
+from ..utils.python import alias_method, ensure_loaded
 from .index import DICOM_ERROR_INDEX_COLS, DICOM_INDEX_COLS, build_index as build_index_base, has_index
 from .patient import DicomPatient
 
@@ -213,6 +213,7 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
         filepath = os.path.join(self.__dirpath, 'index-policy.yaml')
         self.__index_policy = load_yaml(filepath)
 
+    @alias_method('load_structmap')
     def load_struct_map(self) -> None:
         self.__struct_map = StructMap.load(self.__dirpath)
 

@@ -1,10 +1,53 @@
 from dicomset.utils._aliases import alias_kwargs
 from collections.abc import Sequence as CSequence
 import functools
+import keyword
 import sys
+from types import FunctionType, MethodType
 from typing import Any, Callable, Dict, List, Literal, Tuple, Union, get_args, get_origin
 
 from .logging import logger
+
+class _MethodAliases:
+    def __init__(self, method: Callable, aliases: Tuple[str, ...]) -> None:
+        self.method = method
+        self.aliases = aliases
+
+    def __get__(self, instance: object | None, _owner: type | None = None) -> Callable:
+        return self.method if instance is None else MethodType(self.method, instance)
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        for alias in self.aliases:
+            if alias == name or hasattr(owner, alias):
+                raise ValueError(f"Method alias '{alias}' already exists on '{owner.__name__}'.")
+        for alias in self.aliases:
+            setattr(owner, alias, self.method)
+        setattr(owner, name, self.method)
+
+def alias_method(*aliases: str) -> Callable[[Callable], _MethodAliases]:
+    """Register instance-method aliases when the owning class is created.
+
+    Place this outside other method decorators. Aliases share the decorated
+    function, including its signature and documentation, like class-body
+    assignments. They do not follow subsequent overrides of the original name.
+    Existing attributes, including inherited ones, cannot be overwritten.
+    """
+    if not aliases:
+        raise ValueError('At least one method alias is required.')
+    for alias in aliases:
+        if not isinstance(alias, str) or not alias.isidentifier() or keyword.iskeyword(alias):
+            raise ValueError(f"Invalid method alias: {alias!r}.")
+        if alias.startswith('__') and not alias.endswith('__'):
+            raise ValueError('Method aliases cannot use name-mangled private names.')
+    if len(set(aliases)) != len(aliases):
+        raise ValueError('Method aliases must be unique.')
+
+    def decorator(method: Callable) -> _MethodAliases:
+        if not isinstance(method, FunctionType):
+            raise TypeError('alias_method supports instance methods only.')
+        return _MethodAliases(method, aliases)
+
+    return decorator
 
 def call_private_method(obj, method_name, *args, **kwargs):
     if method_name.startswith('__'):

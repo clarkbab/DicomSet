@@ -29,7 +29,7 @@ LAZY_IMPORTS = {
     'metrics': ['centroid_error', 'cnr', 'distances', 'dice', 'kll', 'mse', 'ncc', 'ssim', 'tre'],
     'pandas': ['append_row'],
     'plotting': ['plot_dataframe', 'plot_hist', 'plot_slice', 'plot_volume'],
-    'python': ['ensure_loaded', 'filter_lists', 'flatten_list', 'is_windows', 'sort_lists', 'unzip'],
+    'python': ['alias_method', 'ensure_loaded', 'filter_lists', 'flatten_list', 'is_windows', 'sort_lists', 'unzip'],
     'transforms': [
         'centre_crop', 'centre_crop_points', 'combine_labels', 'crop', 'crop_affine', 'crop_or_pad', 'crop_points', 'from_sitk_image',
         'hist_eq',
