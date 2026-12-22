@@ -12,7 +12,7 @@ from ..struct_map import StructMap
 from ..typing import DatasetID, GroupID, PatientID, RegionID
 from ..utils.args import alias_kwargs, arg_to_list, resolve_id
 from ..utils.io import load_csv
-from ..utils.python import ensure_loaded
+from ..utils.python import alias_method, ensure_loaded
 from .patient import NiftiPatient
 
 class NiftiDataset(IndexMixin, Dataset):
@@ -224,8 +224,8 @@ class NiftiDataset(IndexMixin, Dataset):
             else:
                 raise ValueError(f"Patient regions report doesn't exist for dataset '{self}'.")
 
-    # Copied from 'mymi/reports/dataset/nift.py' to avoid circular dependency.
-    def __load_struct_map(self) -> None:
+    @alias_method('load_structmap')
+    def load_struct_map(self) -> None:
         self.__struct_map = StructMap.load(self.__dirpath)
 
     @property
@@ -239,7 +239,7 @@ class NiftiDataset(IndexMixin, Dataset):
     @ensure_loaded(
         ('__groups', '__load_groups'),
         ('__index', '__load_index'),
-        ('__struct_map', '__load_struct_map'),
+        ('__struct_map', 'load_struct_map'),
     )
     def patient(
         self,
@@ -271,6 +271,7 @@ class NiftiDataset(IndexMixin, Dataset):
         return super().__str__(self.__class__.__name__)
 
     @property
-    @ensure_loaded('__struct_map', '__load_struct_map')
+    @alias_method('structmap')
+    @ensure_loaded('__struct_map', 'load_struct_map')
     def struct_map(self) -> StructMap | None:
         return self.__struct_map

@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Literal, Tuple, Union
 from ..config import get_orientation
 from ..dicom.series import DicomSeries
 from ..nifti.series import NiftiSeries
-from ..typing import AffineMatrix, AffineMatrix2D, AffineMatrix3D, BatchBox, BatchBox2D, BatchBox3D, BatchLabelImage, BatchLabelImage2D, BatchLabelImage3D, BatchPoints, BatchPoints2D, BatchPoints3D, BatchVoxelBox, Box, Box2D, Box3D, Image, Image2D, Image3D, LabelImage, LabelImage2D, LabelImage3D, Landmark, Landmark2D, Landmark3D, LandmarkID, Landmarks, Landmarks2D, Landmarks3D, Number, Orientation, Orientation2D, Orientation3D, Pixel, PixelBox, Planes3D, Point, Point2D, Point3D, Points, Points2D, Points3D, RegionID, Size, View, Voxel, VoxelBox, Window
+from ..typing import AffineMatrix, AffineMatrix2D, AffineMatrix3D, BatchBox, BatchBox2D, BatchBox3D, BatchLabelImage, BatchLabelImage2D, BatchLabelImage3D, BatchPoints, BatchPoints2D, BatchPoints3D, BatchVoxelBox, Box, Box2D, Box3D, FilePath, Image, Image2D, Image3D, LabelImage, LabelImage2D, LabelImage3D, Landmark, Landmark2D, Landmark3D, LandmarkID, Landmarks, Landmarks2D, Landmarks3D, Number, Orientation, Orientation2D, Orientation3D, Pixel, PixelBox, Planes3D, Point, Point2D, Point3D, Points, Points2D, Points3D, RegionID, Size, View, Voxel, VoxelBox, Window
 from .args import alias_kwargs, arg_default, arg_to_list, assert_2d, assert_3d, resolve_filepath
 from .assertions import assert_orientation
 from .conversion import to_numpy, to_tuple
@@ -300,7 +300,7 @@ def plot_dataframe(
     outlier_legend_loc: str = 'upper left',
     pad: float = 0,
     palette: str = 'colorblind',
-    savepath: str | None = None,
+    savepath: FilePath | None = None,
     save_pad: float = 0,
     share_y: bool = True,
     show_boxes: bool = True,

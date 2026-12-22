@@ -242,6 +242,7 @@ class DicomDataset(Dataset, IndexWithErrorsMixin):
         return super().__str__(self.__class__.__name__)
 
     @property
+    @alias_method('structmap')
     @ensure_loaded('__struct_map', 'load_struct_map')
     def struct_map(self) -> StructMap | None:
         return self.__struct_map
