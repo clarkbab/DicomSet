@@ -40,11 +40,17 @@ For a DataFrame representing multiple signals, each row is a channel; specify
 ## TotalSegmentator
 
 Install the optional `pred-seg` dependencies and ensure the `TotalSegmentator`
-command is available. `dicomset.utils.create_totalseg_predictions(filepath)`
-segments a single NIfTI or NRRD image, writing separate NIfTI masks alongside
-the input by default. Pass `output_dir` to choose another folder, `task_regions`
-to select tasks and structures, or `overwrite=False` to reject existing masks.
-The default is all regions of the `total` task.
+command is available. `dicomset.utils.create_totalseg_predictions(filepaths)`
+accepts a NIfTI or NRRD image, a list of images, or a directory of images.
+Images are segmented independently; multiple images write masks to separate
+image-named subfolders. It also accepts a list or directory of DICOM CT slices,
+which must belong to one series and are segmented as one 3D image. Directory
+scans are non-recursive and mixed image/DICOM inputs are rejected.
+
+Masks are written alongside the input by default; DICOM files in different
+directories require `output_dir`. Pass `output_dir` to choose another folder,
+`task_regions` to select tasks and structures, or `overwrite=False` to reject
+existing masks. The default is all regions of the `total` task.
 
 `dicomset.nifti.utils.create_totalseg_predictions(dataset)` processes selected
 patients, studies, and CT series. It saves predictions under

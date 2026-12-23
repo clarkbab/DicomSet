@@ -11,7 +11,6 @@ from ...utils.logging import logger
 from ...utils.totalseg import create_totalseg_predictions as create_file_predictions
 from ..dataset import NiftiDataset
 
-
 def create_totalseg_predictions(
     dataset: DatasetID,
     ct_series_ids: SeriesID | List[SeriesID] | Literal['all'] = 'series_0',
