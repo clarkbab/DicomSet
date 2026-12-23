@@ -37,6 +37,23 @@ inputs are converted to NumPy and return arrays without index or column metadata
 For a DataFrame representing multiple signals, each row is a channel; specify
 `dim=1`. Tensor inputs retain tensor outputs.
 
+## TotalSegmentator
+
+Install the optional `pred-seg` dependencies and ensure the `TotalSegmentator`
+command is available. `dicomset.utils.create_totalseg_predictions(filepath)`
+segments a single NIfTI or NRRD image, writing separate NIfTI masks alongside
+the input by default. Pass `output_dir` to choose another folder, `task_regions`
+to select tasks and structures, or `overwrite=False` to reject existing masks.
+The default is all regions of the `total` task.
+
+`dicomset.nifti.utils.create_totalseg_predictions(dataset)` processes selected
+patients, studies, and CT series. It saves predictions under
+`data/predictions/segmentation/<patient>/<study>/<series>/totalseg` by default;
+set `save_as_labels=True` to additionally save masks as region labels, or
+`save_as_predictions=False` to save only labels. The `regions_series_ids`
+argument can select different destination series IDs. Both functions return the
+paths written, and retain the input image's spatial geometry.
+
 # Tenets
 
 ## Referencing objects by ID.

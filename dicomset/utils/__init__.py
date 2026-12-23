@@ -30,6 +30,7 @@ LAZY_IMPORTS = {
     'pandas': ['append_row'],
     'plotting': ['plot_dataframe', 'plot_hist', 'plot_slice', 'plot_volume'],
     'python': ['alias_method', 'ensure_loaded', 'filter_lists', 'flatten_list', 'is_windows', 'sort_lists', 'unzip'],
+    'totalseg': ['create_totalseg_predictions'],
     'transforms': [
         'centre_crop', 'centre_crop_points', 'combine_labels', 'crop', 'crop_affine', 'crop_or_pad', 'crop_points', 'from_sitk_image',
         'hist_eq',

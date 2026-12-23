@@ -17,6 +17,7 @@ LAZY_IMPORTS = {
     ],
     'plotting': ['plot_patient'],
     'rename': ['rename_patients'],
+    'totalseg': ['create_totalseg_predictions'],
     'reports': [
         'create_ct_report',
         'create_ct_images_report',
