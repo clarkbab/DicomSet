@@ -60,6 +60,17 @@ set `save_as_labels=True` to additionally save masks as region labels, or
 argument can select different destination series IDs. Both functions return the
 paths written, and retain the input image's spatial geometry.
 
+## CT projections
+
+`dicomset.utils.create_projections` creates CTorch forward projections from
+a 3D CT volume in Hounsfield units and optional label channels. Install CTorch
+and a CUDA-enabled PyTorch environment separately. The volume affine must be
+axis-aligned with positive spacing. Array inputs are normalized with
+`to_numpy`, and results are NumPy arrays. `labels_output` selects boolean
+ray-intersection masks or attenuation-weighted density projections.
+`dicomset.utils.fill_background` exposes the CT background replacement used by
+the projection utility for NumPy arrays.
+
 # Tenets
 
 ## Referencing objects by ID.

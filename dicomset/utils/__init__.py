@@ -7,6 +7,7 @@ LAZY_IMPORTS = {
     'args': ['arg_default', 'arg_to_list', 'bubble_kwargs', 'landmarks_to_list', 'regions_to_list', 'resolve_filepath'],
     'assertions': ['assert_orientation', 'assert_shapes_equal'],
     'conversion': ['to_list', 'to_numpy', 'to_tensor', 'to_tuple'],
+    'ct': ['fill_background'],
     'debug': ['from_desc'],
     'dicom': [
         'from_ct_dicom', 'from_rtdose_dicom', 'from_rtimage_dicom', 'from_rtplan_dicom', 'from_rtstruct_dicom',
@@ -29,6 +30,7 @@ LAZY_IMPORTS = {
     'metrics': ['centroid_error', 'cnr', 'distances', 'dice', 'kll', 'mse', 'ncc', 'ssim', 'tre'],
     'pandas': ['append_row'],
     'plotting': ['plot_dataframe', 'plot_hist', 'plot_slice', 'plot_volume'],
+    'projections': ['create_projections'],
     'python': ['alias_method', 'ensure_loaded', 'filter_lists', 'flatten_list', 'is_windows', 'sort_lists', 'unzip'],
     'totalseg': ['create_totalseg_predictions'],
     'transforms': [
